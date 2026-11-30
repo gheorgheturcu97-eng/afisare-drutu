@@ -36,7 +36,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: Afisare-Drutu-${{ runner.os }}
+          name: Afisare-Primaria-Veche-${{ runner.os }}
           path: |
             dist/*.exe
             dist/*.dmg
@@ -50,7 +50,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.v }}
-          name: Afișare Druțu ${{ steps.ver.outputs.v }}
+          name: Afișare Primăria Veche ${{ steps.ver.outputs.v }}
           body: |
             **Windows:** `.exe` = instalator, `.zip` = fără instalare.
             **Mac:** `arm64` = M1–M4, `x64` = Intel. La prima deschidere: Setări sistem → Confidențialitate și securitate → Deschide oricum.

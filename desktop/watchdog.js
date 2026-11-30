@@ -1,4 +1,4 @@
-// Afișare Druțu — paznic independent (proces separat).
+// Afișare Primăria Veche — paznic independent (proces separat).
 // Dacă aplicația se închide neașteptat sau serverul nu mai răspunde, o pornește din nou.
 // Nu face nimic dacă aplicația a fost oprită intenționat (din meniul „Ieșire”).
 // Rulează cu: ELECTRON_RUN_AS_NODE=1 <exe> watchdog.js <pid> <port> <fișier-stop> <exe> [argumente...]

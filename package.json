@@ -1,8 +1,8 @@
 {
   "name": "afisare-drutu",
-  "productName": "Afișare Druțu",
-  "version": "1.1.0",
-  "description": "Control pentru panoul LED de pe clădire: playlist, programare pe zile, YouTube, Canva, luminozitate.",
+  "productName": "Afișare Primăria Veche",
+  "version": "1.2.0",
+  "description": "Control pentru panoul LED al Primăriei Vechi: playlist, programare pe zile, YouTube, Canva, luminozitate.",
   "main": "desktop/main.js",
   "scripts": {
     "start": "electron .",
@@ -12,7 +12,7 @@
   },
   "build": {
     "appId": "ro.drutu.afisare",
-    "productName": "Afișare Druțu",
+    "productName": "Afișare Primăria Veche",
     "files": [
       "server.js",
       "package.json",
@@ -29,13 +29,14 @@
         "zip"
       ],
       "icon": "public/icon-512.png",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "executableName": "Afișare Druțu"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Afișare Druțu",
+      "shortcutName": "Afișare Primăria Veche",
       "deleteAppDataOnUninstall": false
     },
     "mac": {
@@ -58,7 +59,7 @@
       "icon": "public/icon-1024.png",
       "category": "public.app-category.business"
     },
-    "artifactName": "Afisare-Drutu-${version}-${os}-${arch}.${ext}",
+    "artifactName": "Afisare-Primaria-Veche-${version}-${os}-${arch}.${ext}",
     "publish": [
       {
         "provider": "github",

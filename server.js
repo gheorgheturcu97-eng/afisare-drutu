@@ -1,4 +1,4 @@
-// Afișare Druțu — server (rulează pe PC-ul legat la panou: Windows sau macOS). Node.js 18+, fără dependențe.
+// Afișare Primăria Veche — server (rulează pe PC-ul legat la panou: Windows sau macOS). Node.js 18+, fără dependențe.
 //   node server.js            → control: http://localhost:8080   ecran panou: http://localhost:8080/player.html
 // În aplicația desktop (Electron) serverul e pornit automat.
 
@@ -608,7 +608,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/') return redirect(res, '/app.html');
 
     // ---- public minim: test de conexiune (aplicația iPhone) ----
-    if (p === '/api/ping' && req.method === 'GET') return reply(res, 200, { ok: true, app: 'Afișare Druțu', version: VERSION }, undefined, { 'Access-Control-Allow-Origin': '*' });
+    if (p === '/api/ping' && req.method === 'GET') return reply(res, 200, { ok: true, app: 'Afișare Primăria Veche', version: VERSION }, undefined, { 'Access-Control-Allow-Origin': '*' });
 
     // ---- ecranul panoului: doar de pe PC-ul panoului (sau cu sesiune) ----
     const sess = sessionOf(req, url);
@@ -910,7 +910,7 @@ function addresses() {
 }
 function start(cb) {
   server.listen(PORT, '0.0.0.0', () => {
-    console.log('\n  AFIȘARE DRUȚU pornit');
+    console.log('\n  AFIȘARE PRIMĂRIA VECHE pornit');
     console.log(`  Ecran panou:  http://localhost:${PORT}/player.html`);
     console.log(`  Control:      http://localhost:${PORT}/`);
     for (const ip of addresses()) console.log(`  Din rețea:    http://${ip}:${PORT}/`);

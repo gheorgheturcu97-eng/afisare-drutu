@@ -1,10 +1,14 @@
-// Afișare Druțu — aplicația desktop (Windows / macOS).
+// Afișare Primăria Veche — aplicația desktop (Windows / macOS).
 // Pornește serverul, pune ecranul panoului pe monitorul ales (pe tot ecranul) și deschide aplicația de control.
 // Stabilitate: paza ecranului (repornire automată dacă se blochează), paznic independent, actualizări automate.
 const { app, BrowserWindow, screen, Tray, Menu, nativeImage, powerSaveBlocker, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+
+// Datele (playlist, fișiere, setări, parolă) rămân în folderul vechi „Afișare Druțu”,
+// ca redenumirea aplicației să nu piardă nimic la actualizare. Trebuie înainte de orice getPath('userData').
+app.setPath('userData', path.join(app.getPath('appData'), 'Afișare Druțu'));
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');   // video cu sunet fără click
@@ -36,6 +40,8 @@ function targetDisplay() {
     || list.find((d) => !d.primary)                         // altfel: ecranul secundar (de obicei HDMI spre panou)
     || list[0];
 }
+// Numele ecranelor, la fel peste tot: panoul LED = „Ecran afară”, restul = „Ecran tabletă”.
+function roleOf(d) { const t = targetDisplay(); return t && d.id === t.id ? 'Ecran afară' : 'Ecran tabletă'; }
 function displayInfo() {
   const list = displays(), chosen = server.settings().display, t = targetDisplay();
   return {
@@ -56,7 +62,7 @@ function placePlayer() {
 function openPlayer() {
   const d = targetDisplay();
   player = new BrowserWindow({
-    ...d.bounds, frame: false, show: false, backgroundColor: '#000000', title: 'Afișare Druțu — ecran',
+    ...d.bounds, frame: false, show: false, backgroundColor: '#000000', title: 'Afișare Primăria Veche — Ecran afară',
     skipTaskbar: true, autoHideMenuBar: true, fullscreenable: true,
     webPreferences: { backgroundThrottling: false },
   });
@@ -91,7 +97,7 @@ setInterval(() => {
 function identify() {
   for (const [i, d] of displays().entries()) {
     const w = new BrowserWindow({ ...d.bounds, frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true });
-    const html = `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:rgba(15,23,42,.85);color:#fff;font:900 30vh system-ui">${i + 1}</body>`;
+    const html = `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:rgba(15,23,42,.85);color:#fff;font:900 30vh system-ui;flex-direction:column;text-align:center">${i + 1}<div style="font-size:12vh;font-weight:800">${roleOf(d)}</div></body>`;
     w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     setTimeout(() => !w.isDestroyed() && w.close(), 4000);
   }
@@ -154,7 +160,7 @@ function afterUpdateCheck() {
 }
 
 global.panouDesktop = {
-  list: () => displays().map(({ bounds, ...d }) => d),
+  list: () => displays().map(({ bounds, ...d }) => ({ ...d, role: roleOf(d) })),
   moveTo: () => placePlayer(),
   identify,
   openPath: (f) => shell.openPath(f),
@@ -187,7 +193,7 @@ function openControl() {
   if (control) { control.show(); control.focus(); return; }
   const prim = screen.getPrimaryDisplay().workArea;
   control = new BrowserWindow({ width: Math.min(1100, prim.width), height: Math.min(860, prim.height), x: prim.x + 40, y: prim.y + 40,
-    title: 'Afișare Druțu', icon: ICON, backgroundColor: '#0b0c10', autoHideMenuBar: true });
+    title: 'Afișare Primăria Veche — Ecran tabletă', icon: ICON, backgroundColor: '#0b0c10', autoHideMenuBar: true });
   control.loadURL(URL + '/app.html#t=' + encodeURIComponent(server.localAdminToken()));   // pe PC-ul panoului intră direct
   control.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });   // linkuri externe în browser
   control.on('closed', () => { control = null; });
@@ -210,7 +216,7 @@ app.whenReady().then(() => {
       const pin = server.initialPin();
       const key = String(pin) + upd.state;
       if (key === shown) return; shown = key;
-      tray.setToolTip(pin ? `Afișare Druțu · PIN ${pin}` : 'Afișare Druțu');
+      tray.setToolTip(pin ? `Afișare Primăria Veche · PIN ${pin}` : 'Afișare Primăria Veche');
       tray.setContextMenu(Menu.buildFromTemplate([
         { label: 'Deschide aplicația de control', click: openControl },
         { label: 'Reîncarcă ecranul panoului', click: () => player ? player.reload() : openPlayer() },

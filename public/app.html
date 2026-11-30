@@ -6,11 +6,11 @@
 <meta name="theme-color" content="#0b0c10">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Afișare Druțu">
+<meta name="apple-mobile-web-app-title" content="Primăria Veche">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>Afișare Druțu</title>
+<title>Afișare Primăria Veche</title>
 <style>
 :root{--fg:#f2f3f5;--mut:#8e929e;--line:rgba(255,255,255,.08);--sep:rgba(255,255,255,.07);--acc:#0a84ff;--cy:#5eaaff;--red:#ff453a;--grn:#30d158;--card:#16171c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -142,7 +142,7 @@ label.l{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
 
 <!-- ====== LOGIN ====== -->
 <div id="login" class="wrap hidden" style="max-width:360px;padding-top:16vh;text-align:center">
-  <div class="h1">Afișare Druțu</div>
+  <div class="h1">Afișare Primăria Veche</div>
   <p class="mut">Introdu PIN-ul sau parola (le vezi pe PC-ul panoului, la iconița de lângă ceas).</p>
   <form id="loginForm" style="display:flex;flex-direction:column;gap:12px">
     <input id="pinIn" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" style="text-align:center;font-size:22px;letter-spacing:3px;min-height:60px">
@@ -154,7 +154,7 @@ label.l{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
 <!-- ====== ACASĂ ====== -->
 <div id="home" class="wrap hidden">
   <div class="row" style="align-items:flex-end;padding-top:6px">
-    <div class="grow"><div class="eyebrow" id="dateLine"></div><div class="h1">Afișare Druțu</div></div>
+    <div class="grow"><div class="eyebrow" id="dateLine"></div><div class="h1">Afișare Primăria Veche</div></div>
     <button class="iconbtn press" id="bProgram" aria-label="Program și ore" title="Program și ore"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="iconbtn press" id="bSettings" aria-label="Setări" title="Setări"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </div>
@@ -337,7 +337,7 @@ function renderHome() {
   const b = $('#bTarget');
   const online = S.status.players > 0;
   b.className = 'status press' + (online ? '' : ' off');
-  b.innerHTML = `<span class="dot"></span><span class="grow">${online ? 'Panou conectat · <span style="color:var(--mut)">trimite pe ' + (S.desktop ? 'ecranul ales' : 'Panou LED') + '</span>' : 'Panoul nu e pornit sau conectat'}</span><span class="chev">›</span>`;
+  b.innerHTML = `<span class="dot"></span><span class="grow">${online ? 'Panou conectat · <span style="color:var(--mut)">trimite pe Ecran afară</span>' : 'Panoul nu e pornit sau conectat'}</span><span class="chev">›</span>`;
   const dl = new Date().toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' });
   $('#dateLine').textContent = dl.charAt(0).toUpperCase() + dl.slice(1);
   // acum
@@ -865,21 +865,21 @@ async function openScreen() {
     $('#scBody').innerHTML = `
       ${info.desktop ? `
       <div class="glass card" style="background:rgba(255,255,255,.06)">
-        <div class="small">Ecranele conectate la PC-ul panoului — atinge ecranul pe care e panoul LED</div>
+        <div class="small">Ecranele conectate la PC — atinge ecranul de afară (panoul LED). Celălalt rămâne ecranul tabletă, cu aplicația.</div>
         <div class="row" style="justify-content:center;align-items:flex-end;gap:14px;flex-wrap:wrap">
-        ${info.displays.map((d, i) => `<button class="press" data-disp="${esc(d.id)}" style="width:${d.w >= d.h * 1.5 ? 150 : 110}px;height:78px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;${String(S.settings.display) === String(d.id) ? 'border:2px solid #30d158;background:rgba(34,197,94,.15);color:#dcfce7;box-shadow:0 0 18px rgba(74,222,128,.35)' : 'border:2px solid rgba(255,255,255,.2);background:rgba(255,255,255,.04);color:#8e929e'}">
-          <b style="font-size:22px">${i + 1}</b><span style="font-size:11px">${d.w}×${d.h}${d.primary ? ' · principal' : ''}</span></button>`).join('')}
+        ${info.displays.map((d, i) => `<button class="press" data-disp="${esc(d.id)}" style="width:${d.w >= d.h * 1.5 ? 150 : 110}px;height:92px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;${String(S.settings.display) === String(d.id) ? 'border:2px solid #30d158;background:rgba(34,197,94,.15);color:#dcfce7;box-shadow:0 0 18px rgba(74,222,128,.35)' : 'border:2px solid rgba(255,255,255,.2);background:rgba(255,255,255,.04);color:#8e929e'}">
+          <b style="font-size:22px">${i + 1}</b><span style="font-size:13px;font-weight:700">${esc(d.role || (String(S.settings.display) === String(d.id) ? 'Ecran afară' : 'Ecran tabletă'))}</span><span style="font-size:11px">${d.w}×${d.h}</span></button>`).join('')}
         </div>
-        <div class="small">${S.settings.display == null ? '⚠ Niciun ecran ales încă — panoul se deschide pe ecranul principal.' : 'Panoul se deschide pe tot ecranul ales, fără să atingă desktopul de pe celelalte.'}</div>
+        <div class="small">${S.settings.display == null ? '⚠ Niciun ecran de afară ales încă.' : 'Anunțurile apar pe tot Ecranul afară. Ecranul tabletă rămâne liber pentru aplicație.'}</div>
       </div>` : `
       <div class="glass card"><b style="color:#fff">Panou LED</b><div class="mut">Ecranul panoului rulează pe PC-ul legat la NovaStar. ${online ? 'Acum e <b style="color:#bbf7d0">conectat</b>.' : '<b style="color:#fecaca">Nu e conectat</b> — pornește aplicația pe PC-ul panoului.'}</div></div>`}
-      <button class="btn press" id="scIdent" style="border-color:rgba(252,211,77,.45);background:rgba(252,211,77,.1);color:#fde68a;font-weight:600">Identifică: pe panou apare „✓ PANOU” 5 secunde</button>
+      <button class="btn press" id="scIdent" style="border-color:rgba(252,211,77,.45);background:rgba(252,211,77,.1);color:#fde68a;font-weight:600">Identifică: pe fiecare ecran apare numele lui</button>
       <div class="row" style="align-items:flex-start;gap:10px;padding:12px;border-radius:14px;background:rgba(10,132,255,.12);border:1px solid rgba(165,180,252,.25);font-size:13px;line-height:1.45">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5eaaff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
         <span>Aplicația nu preia niciodată ecranul telefonului sau desktopul tău. Pe panou apare doar fereastra cu slide-urile, pe ecranul ales aici.</span></div>
       <button class="btn pri press" data-close>Gata</button>`;
-    $('#scBody').querySelectorAll('[data-disp]').forEach(b => b.onclick = async () => { await settings({ display: b.dataset.disp }); draw(); toast('Panoul s-a mutat pe ecranul ales'); });
-    $('#scIdent').onclick = () => api('POST', '/api/identify').then(() => toast('Uită-te la panou: trebuie să scrie „✓ PANOU”')).catch(e => toast(e.message));
+    $('#scBody').querySelectorAll('[data-disp]').forEach(b => b.onclick = async () => { await settings({ display: b.dataset.disp }); draw(); toast('Ecranul ales e acum Ecran afară'); });
+    $('#scIdent').onclick = () => api('POST', '/api/identify').then(() => toast('Pe panou trebuie să scrie „Ecran afară”')).catch(e => toast(e.message));
   };
   openView('screen', `<h2 class="h2" style="font-size:20px;font-weight:800">Unde trimit imaginea?</h2><div id="scBody" style="display:flex;flex-direction:column;gap:12px"></div>`, true, draw);
   try { info = await api('GET', '/api/displays'); draw(); } catch {}

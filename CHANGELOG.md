@@ -1,5 +1,10 @@
 # Ce e nou
 
+## 1.2.0
+- Aplicația se numește acum **Afișare Primăria Veche** (fereastră, iconița de lângă ceas, scurtături, ecranul de pe telefon).
+- Ecranele au nume clare: **Ecran afară** (panoul LED) și **Ecran tabletă** (ecranul cu aplicația): la alegerea ecranului, la „Identifică”, în titlurile ferestrelor și pe linia de sus.
+- Actualizarea de pe 1.1.0 se face singură și păstrează playlistul, fișierele, setările și parola (datele rămân în folderul vechi). Fișierul programului își păstrează numele, așa că regula din firewall rămâne valabilă și accesul de pe laptop/telefon (Tailscale) nu se întrerupe.
+
 ## 1.1.0
 **Securitate**
 - Parolele nu mai stau în clar: doar ca hash (scrypt). Telefonul primește un token de sesiune, nu parola.
