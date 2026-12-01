@@ -160,6 +160,8 @@ label.l{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
   </div>
 
   <button id="bTarget" class="status press"></button>
+  <button id="remoteRow" class="status press hidden"></button>
+  <div id="remoteCard" class="glass card hidden" style="display:flex;gap:14px;align-items:center"></div>
   <div id="healthWarn" class="hidden" style="padding:10px 14px;border-radius:12px;background:rgba(255,159,10,.12);color:#ffd60a;font-size:14px"></div>
   <div id="updBanner" class="hidden" style="padding:10px 14px;border-radius:12px;background:rgba(10,132,255,.14);color:#cfe3ff;font-size:14px;display:flex;gap:10px;align-items:center"></div>
 
@@ -224,6 +226,7 @@ let ROLE = localStorage.getItem('panou.role') || 'admin';
 let S = null, items = [], saving = 0, undoStack = [];
 let selDay = P.dayIdx(new Date());
 const isAdmin = () => ROLE === 'admin';
+const ON_PC = ['localhost', '127.0.0.1'].includes(location.hostname);   // fereastra de pe ecranul tabletă (PC-ul panoului)
 
 // ================= API =================
 async function api(method, url, body, raw) {
@@ -338,6 +341,7 @@ function renderHome() {
   const online = S.status.players > 0;
   b.className = 'status press' + (online ? '' : ' off');
   b.innerHTML = `<span class="dot"></span><span class="grow">${online ? 'Panou conectat · <span style="color:var(--mut)">trimite pe Ecran afară</span>' : 'Panoul nu e pornit sau conectat'}</span><span class="chev">›</span>`;
+  renderRemote();
   const dl = new Date().toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' });
   $('#dateLine').textContent = dl.charAt(0).toUpperCase() + dl.slice(1);
   // acum
@@ -1036,6 +1040,34 @@ async function pollHealth() {
 }
 setInterval(pollHealth, 20000); setTimeout(pollHealth, 2500);
 
+// ---------- Acces de acasă (pe ecranul principal) ----------
+let rcCache = { key: '', at: 0, qr: '' };
+function renderRemote() {
+  const row = $('#remoteRow'), card = $('#remoteCard'); if (!row) return;
+  const r = S.remote || {}, on = r.mode === 'serve' || r.mode === 'funnel';
+  const kind = r.mode === 'funnel' ? 'link public' : 'acces privat';
+  if (!on) {
+    row.className = 'status press off' + (ON_PC && isAdmin() ? '' : ' hidden');
+    row.innerHTML = `<span class="dot"></span><span class="grow">Acces de acasă: <span style="color:var(--mut)">oprit — atinge ca să-l pornești</span></span><span class="chev">›</span>`;
+  } else if (r.ok) {
+    row.className = 'status press';
+    row.innerHTML = `<span class="dot"></span><span class="grow">Acces de acasă pornit · <span style="color:var(--mut)">${kind}</span></span><span class="chev">›</span>`;
+  } else {
+    row.className = 'status press off';
+    row.innerHTML = `<span class="dot"></span><span class="grow" style="white-space:normal;padding:8px 0">${r.issue ? 'Acces de acasă: ' + esc(r.issue) : 'Acces de acasă: verific…'}</span><span class="chev">›</span>`;
+  }
+  row.onclick = () => { if (isAdmin()) { openSettings(); setTimeout(() => { const el = $('#rmBody'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 300); } else toast(r.ok && r.url ? 'De acasă: ' + r.url : (r.issue || 'Accesul de acasă îl pornește administratorul.')); };
+  // pe ecranul tabletă: linkul și codul QR stau mereu la vedere
+  const show = ON_PC && isAdmin() && on && r.ok && r.url;
+  card.classList.toggle('hidden', !show);
+  if (!show) return;
+  const key = r.mode + '|' + r.url;
+  const draw = () => { card.innerHTML = `${rcCache.qr ? `<div style="width:110px;flex:none;background:#fff;border-radius:10px;padding:6px">${rcCache.qr}</div>` : ''}<div class="grow" style="min-width:0"><div class="small">De acasă, ${r.mode === 'funnel' ? 'din orice browser' : 'de pe telefoanele cu Tailscale'} — scanează sau deschide:</div><b style="color:#fff;word-break:break-all;font-size:17px">${esc(r.url)}</b><div class="small" style="margin-top:4px">Intri cu parola de administrator sau cu PIN-ul de operator.</div></div>`; };
+  if (rcCache.key === key && rcCache.qr) return draw();
+  rcCache = { key, at: Date.now(), qr: '' }; draw();
+  api('GET', '/api/remote').then(x => { if (rcCache.key === key) { rcCache.qr = x.qr || ''; draw(); } }).catch(() => {});
+}
+
 // ---------- Actualizări ----------
 let upTimer = null;
 async function drawUpdate(action) {
@@ -1078,7 +1110,8 @@ async function drawRemote(act) {
   if (r.open) window.open(r.open, '_blank');
   if (r.enableUrl) window.open(r.enableUrl, '_blank');
   if (r.error) toast(r.error);
-  const onPC = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const onPC = ON_PC;
+  const issue = r.health && r.health.issue && r.auto && r.auto !== 'off' ? `<div style="color:#ffb340;margin-bottom:8px">⚠ ${esc(r.health.issue)}${r.health.enableUrl ? ` <a href="${esc(r.health.enableUrl)}" target="_blank" style="color:#ffd60a">Deschide linkul de activare</a>` : ''}</div>` : '';
   const seen = r.remoteSeen != null && r.remoteSeen < 30 ? `<div style="color:var(--grn);margin-top:6px">● Un telefon s-a conectat de la distanță acum ${r.remoteSeen} s</div>` : '';
   let h = '';
   if (!r.installed) {
@@ -1101,7 +1134,8 @@ async function drawRemote(act) {
       ${r.funnel ? '' : `<button class="btn press" id="rmFunnel" style="width:100%;margin-top:10px" ${r.strongPassword ? '' : 'disabled'}>Treci la link public</button>`}
       <button class="btn danger press" id="rmOff" style="width:100%;margin-top:8px">Oprește accesul de oriunde</button>`;
   }
-  el.innerHTML = h;
+  if (r.serve) h += `<div class="small" style="margin-top:8px">Pornește singur după repornirea PC-ului și se repornește singur dacă pică (verificare la 2 minute).</div>`;
+  el.innerHTML = issue + h;
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   const busy = (id, t) => { const b = $('#' + id); if (b) { b.disabled = true; b.textContent = t; } };
   on('rmInstall', () => { busy('rmInstall', 'Se descarcă…'); drawRemote({ mode: 'install' }).then(() => toast('Urmează pașii instalatorului Tailscale, apoi apasă Log in.')); });

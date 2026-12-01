@@ -1,7 +1,7 @@
 {
   "name": "afisare-drutu",
   "productName": "Afișare Primăria Veche",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Control pentru panoul LED al Primăriei Vechi: playlist, programare pe zile, YouTube, Canva, luminozitate.",
   "main": "desktop/main.js",
   "scripts": {

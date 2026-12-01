@@ -1,5 +1,12 @@
 # Ce e nou
 
+## 1.3.0
+**Acces de acasă fără griji**
+- Accesul de oriunde pornit din aplicație (link public sau acces privat) **pornește singur** după repornirea PC-ului și **se repornește singur** dacă pică (verificare la 2 minute).
+- Pe ecranul tabletă stau mereu la vedere **linkul de acasă și codul QR**.
+- Pe ecranul principal (și pe telefon) apare starea „Acces de acasă”: pornit, sau ce s-a întâmplat (Tailscale delogat, PC fără internet, Funnel de activat) și ce ai de făcut.
+- La prima pornire, aplicația preia singură ce era deja pornit în Tailscale.
+
 ## 1.2.0
 - Aplicația se numește acum **Afișare Primăria Veche** (fereastră, iconița de lângă ceas, scurtături, ecranul de pe telefon).
 - Ecranele au nume clare: **Ecran afară** (panoul LED) și **Ecran tabletă** (ecranul cu aplicația): la alegerea ecranului, la „Identifică”, în titlurile ferestrelor și pe linia de sus.

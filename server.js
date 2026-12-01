@@ -64,6 +64,7 @@ if (process.env.PANOU_PIN) db.auth = { ...db.auth, admin: hashPass(String(proces
 delete db.pin;
 db.settings = cleanSettings(db.settings || {});
 db.items = (db.items || []).map(cleanItem).filter(Boolean);
+db.remote = db.remote && typeof db.remote === 'object' ? db.remote : { mode: null, url: '' };   // accesul de oriunde dorit (pornit din aplicație)
 save();
 
 function save() {
@@ -121,6 +122,7 @@ function cleanSettings(b) {
 
 // ---------- stare publică + evenimente ----------
 const status = { now: '', nowId: '', players: 0, lastBeat: 0, startedAt: Date.now() };
+const remoteHealth = { ok: false, issue: '', url: '', enableUrl: '', loginUrl: '', at: 0, healed: 0 };
 function publicState(_sess) {
   const s = db.secrets;
   return {
@@ -131,6 +133,7 @@ function publicState(_sess) {
       ai: { claude: !!s.ai?.anthropicKey, images: !!s.ai?.openaiKey },
     },
     desktop: !!global.panouDesktop, version: VERSION,
+    remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
 }
 const clients = new Set();
@@ -322,7 +325,7 @@ async function remoteStatus() {
   return r;
 }
 async function remoteSet(mode, confirm) {
-  if (mode === 'off') { await tsRun(['serve', 'reset']); return { ok: true, ...(await remoteStatus()) }; }
+  if (mode === 'off') { await tsRun(['serve', 'reset']); db.remote = { mode: 'off', url: '' }; save(); setRemoteHealth({ ok: false, issue: '', url: '', enableUrl: '', loginUrl: '' }); return { ok: true, ...(await remoteStatus()) }; }
   if (mode === 'funnel') {
     if (!strongAdmin()) return { ok: false, error: 'Pentru linkul public pune întâi o parolă de administrator puternică (minim 10 caractere, litere și cifre) în Setări → Securitate.' };
     if (!confirm) return { ok: false, error: 'Confirmă că vrei link public.' };
@@ -336,7 +339,53 @@ async function remoteSet(mode, confirm) {
   if (r.enableUrl) return { ok: false, enableUrl: r.enableUrl, error: mode === 'funnel' ? 'Trebuie activat „Funnel” în contul Tailscale. Deschide linkul, apasă Enable, apoi apasă din nou butonul.' : 'Trebuie activat „HTTPS / Serve” în contul Tailscale. Deschide linkul, apasă Enable, apoi apasă din nou butonul.' };
   const after = await remoteStatus();
   if (!after.serve) return { ok: false, error: 'Tailscale nu a pornit accesul: ' + (r.err || r.out || 'eroare necunoscută').slice(0, 300), ...after };
+  db.remote = { mode, url: after.url || '' }; save();
+  setRemoteHealth({ ok: true, issue: '', url: after.url || '', enableUrl: '', loginUrl: '' });
   return { ok: true, ...after };
+}
+
+// ---------- PAZA ACCESULUI DE ORIUNDE ----------
+// Ce a pornit administratorul (acces privat sau link public) rămâne pornit: după repornirea PC-ului,
+// după o pană de internet sau dacă Tailscale pierde setarea, aplicația îl repornește singură.
+function setRemoteHealth(h) {
+  const before = JSON.stringify([remoteHealth.ok, remoteHealth.issue, remoteHealth.url]);
+  Object.assign(remoteHealth, h, { at: Date.now() });
+  if (JSON.stringify([remoteHealth.ok, remoteHealth.issue, remoteHealth.url]) !== before) { try { broadcast(); } catch {} }
+}
+async function online() {
+  try { await fetch('https://controlplane.tailscale.com/key?v=1', { signal: AbortSignal.timeout(6000) }); return true; } catch { return false; }
+}
+let guarding = false;
+async function remoteGuard() {
+  if (guarding) return; guarding = true;
+  try {
+    if (!db.remote.mode) {   // prima pornire după 1.2: preluăm ce era deja pornit în Tailscale
+      const st = await remoteStatus();
+      if (st.serve) { db.remote = { mode: st.funnel ? 'funnel' : 'serve', url: st.url || '' }; save(); }
+      else return;
+    }
+    const mode = db.remote.mode;
+    if (mode !== 'serve' && mode !== 'funnel') return setRemoteHealth({ ok: false, issue: '', url: '' });
+    const st = await remoteStatus();
+    if (!st.installed) return setRemoteHealth({ ok: false, issue: 'Tailscale nu mai e instalat pe PC-ul panoului.' });
+    if (!st.running) {
+      if (st.state === 'NeedsLogin') return setRemoteHealth({ ok: false, issue: 'Tailscale s-a delogat. Pe PC-ul panoului: iconița Tailscale de lângă ceas → Log in, cu același cont.', loginUrl: st.loginUrl || '' });
+      if (!(await online())) return setRemoteHealth({ ok: false, issue: 'PC-ul panoului nu are internet. Accesul de acasă revine singur când revine internetul.' });
+      return setRemoteHealth({ ok: false, issue: `Tailscale nu e conectat (${st.state}). Pe PC-ul panoului: iconița Tailscale de lângă ceas → Connect.`, loginUrl: st.loginUrl || '' });
+    }
+    if (st.serve && (mode === 'serve' || st.funnel)) {
+      if (st.url && st.url !== db.remote.url) { db.remote.url = st.url; save(); }
+      return setRemoteHealth({ ok: true, issue: '', url: st.url, enableUrl: '', loginUrl: '' });
+    }
+    // a căzut: îl pornim din nou
+    if (mode === 'funnel' && !strongAdmin()) return setRemoteHealth({ ok: false, issue: 'Linkul public e oprit: pune o parolă de administrator puternică (Setări → Securitate).' });
+    const r = await tsStart([mode, '--bg', String(PORT)]);
+    if (r.enableUrl) return setRemoteHealth({ ok: false, issue: mode === 'funnel' ? 'Trebuie activat „Funnel” în contul Tailscale (Setări → Acces de oriunde).' : 'Trebuie activat „HTTPS” în contul Tailscale (Setări → Acces de oriunde).', enableUrl: r.enableUrl });
+    const after = await remoteStatus();
+    if (after.serve) { remoteHealth.healed++; console.log('acces de oriunde repornit automat'); if (after.url) { db.remote.url = after.url; save(); } return setRemoteHealth({ ok: true, issue: '', url: after.url, enableUrl: '', loginUrl: '' }); }
+    return setRemoteHealth({ ok: false, issue: 'Accesul de oriunde nu a putut fi repornit: ' + String(r.err || r.out || '').slice(0, 160) });
+  } catch (e) { setRemoteHealth({ ok: false, issue: 'Eroare la verificarea accesului de oriunde: ' + String(e.message || e).slice(0, 160) }); }
+  finally { guarding = false; }
 }
 
 // ---------- HTTP ----------
@@ -787,7 +836,7 @@ const server = http.createServer(async (req, res) => {
         const r = d.updateAction(String(b.action || ''));
         return reply(res, r.ok ? 200 : 400, r.ok ? { ok: true } : { error: b.action === 'install' ? 'Nu există încă o actualizare descărcată.' : 'Nu se poate verifica acum.' });
       }
-      if (p === '/api/remote' && req.method === 'GET') return reply(res, 200, await remoteStatus());
+      if (p === '/api/remote' && req.method === 'GET') return reply(res, 200, { ...(await remoteStatus()), auto: db.remote.mode || null, health: { ...remoteHealth } });
       if (p === '/api/remote' && req.method === 'POST') {
         const b = await readJson(req, 4096);
         if (b.mode === 'install') return reply(res, 200, await tsInstall(isLocal(req)));
@@ -916,7 +965,9 @@ function start(cb) {
     for (const ip of addresses()) console.log(`  Din rețea:    http://${ip}:${PORT}/`);
     console.log(db.auth.initial ? `  PIN:          ${db.auth.initial}\n` : '  Parolă:       setată de administrator\n');
     cb && cb();
+    setTimeout(remoteGuard, 20000);                 // după pornire: Tailscale are nevoie de câteva secunde
+    setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
 }
-module.exports = { state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION };
+module.exports = { state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();
