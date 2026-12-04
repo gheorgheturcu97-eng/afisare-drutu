@@ -65,6 +65,7 @@ delete db.pin;
 db.settings = cleanSettings(db.settings || {});
 db.items = (db.items || []).map(cleanItem).filter(Boolean);
 db.remote = db.remote && typeof db.remote === 'object' ? db.remote : { mode: null, url: '' };   // accesul de oriunde dorit (pornit din aplicație)
+db.outages = Array.isArray(db.outages) ? db.outages.slice(-15) : [];   // istoricul opririlor: PC oprit, adormit, fără internet
 save();
 
 function save() {
@@ -122,6 +123,26 @@ function cleanSettings(b) {
 
 // ---------- stare publică + evenimente ----------
 const status = { now: '', nowId: '', players: 0, lastBeat: 0, startedAt: Date.now() };
+let offlineSince = 0, offlineWhy = '';
+function addOutage(from, to, kind, note) {
+  if (to - from < 3 * 60000) return;                       // sub 3 minute nu contează
+  db.outages.push({ from, to, kind, note: note ? String(note).slice(0, 160) : '' });
+  db.outages = db.outages.slice(-15); save();
+  try { broadcast(); } catch {}
+}
+// semn de viață la fiecare minut: o pauză lungă = PC oprit / fără curent (la pornire) sau adormit (în timpul rulării)
+const ALIVE = path.join(DATA_DIR, 'alive.json');
+let lastTick = Date.now();
+function aliveTick() {
+  const now = Date.now();
+  if (now - lastTick > 3 * 60000) addOutage(lastTick, now, 'adormit');
+  lastTick = now;
+  try { fs.writeFileSync(ALIVE, JSON.stringify({ t: now })); } catch {}
+}
+function aliveStart() {
+  try { const t = JSON.parse(fs.readFileSync(ALIVE, 'utf8')).t; if (t) addOutage(t, Date.now(), 'oprit'); } catch {}
+  aliveTick(); setInterval(aliveTick, 60000);
+}
 const remoteHealth = { ok: false, issue: '', url: '', enableUrl: '', loginUrl: '', at: 0, healed: 0 };
 function publicState(_sess) {
   const s = db.secrets;
@@ -133,6 +154,7 @@ function publicState(_sess) {
       ai: { claude: !!s.ai?.anthropicKey, images: !!s.ai?.openaiKey },
     },
     desktop: !!global.panouDesktop, version: VERSION,
+    power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows } : null, outages: db.outages.slice(-6).reverse() },
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
 }
@@ -350,6 +372,9 @@ async function remoteSet(mode, confirm) {
 function setRemoteHealth(h) {
   const before = JSON.stringify([remoteHealth.ok, remoteHealth.issue, remoteHealth.url]);
   Object.assign(remoteHealth, h, { at: Date.now() });
+  // perioade fără legătură (internet / Tailscale), ca să apară în istoric
+  if (!remoteHealth.ok && remoteHealth.issue && db.remote.mode && db.remote.mode !== 'off') { if (!offlineSince) { offlineSince = Date.now(); offlineWhy = remoteHealth.issue; } }
+  else if (remoteHealth.ok && offlineSince) { addOutage(offlineSince, Date.now(), 'offline', offlineWhy); offlineSince = 0; }
   if (JSON.stringify([remoteHealth.ok, remoteHealth.issue, remoteHealth.url]) !== before) { try { broadcast(); } catch {} }
 }
 async function online() {
@@ -965,6 +990,7 @@ function start(cb) {
     for (const ip of addresses()) console.log(`  Din rețea:    http://${ip}:${PORT}/`);
     console.log(db.auth.initial ? `  PIN:          ${db.auth.initial}\n` : '  Parolă:       setată de administrator\n');
     cb && cb();
+    aliveStart();
     setTimeout(remoteGuard, 20000);                 // după pornire: Tailscale are nevoie de câteva secunde
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });

@@ -964,6 +964,7 @@ function openSettings() {
         ${S.integrations.ai?.claude && S.integrations.ai?.images ? '' : '<button class="btn pri press" id="aiKSave">Salvează cheile</button>'}
         <div class="small">Cheia Claude: platform.claude.com → API Keys. Cheia OpenAI: platform.openai.com → API keys. Se plătește doar ce folosești (câțiva cenți pe slide).</div>
       </div>
+      <div class="glass card adm"><b style="color:#fff">PC-ul panoului</b><div class="mut" id="pwBody">${powerHtml()}</div></div>
       <div class="glass card adm"><b style="color:#fff">Actualizări</b><div class="mut" id="upBody">Verific…</div></div>
       <div class="glass card adm" id="remoteCard"><b style="color:#fff">Acces de oriunde</b><div class="mut" id="rmBody">Verific…</div></div>
       <div class="glass card adm"><b style="color:#fff">Securitate</b>
@@ -1040,9 +1041,24 @@ async function pollHealth() {
 }
 setInterval(pollHealth, 20000); setTimeout(pollHealth, 2500);
 
+// ---------- PC mereu pornit + istoric opriri ----------
+function fmtWhen(t) { return new Date(t).toLocaleString('ro-RO', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+function fmtDur(ms) { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+function powerHtml() {
+  const p = (S && S.power) || {}, a = p.awake;
+  const KIND = { oprit: 'PC oprit, fără curent sau repornit', adormit: 'PC adormit', offline: 'Fără internet / Tailscale' };
+  let h = !a ? 'Mereu pornit: disponibil doar în aplicația de pe PC.'
+    : (a.blockers && a.windows !== false ? '✓ <b style="color:#fff">Mereu pornit</b>: PC-ul nu adoarme și ecranele nu se sting.' : '⚠ Mereu pornit: ' + (a.blockers ? '' : 'blocarea repausului nu a pornit. ') + (a.windows === false ? 'setările de alimentare ale Windows nu au putut fi schimbate (Setări Windows → Sistem → Alimentare → Niciodată).' : ''));
+  const o = p.outages || [];
+  h += '<div style="margin-top:8px"><b style="color:#fff">Ultimele întreruperi</b></div>';
+  h += o.length ? o.map(x => `<div class="small" style="margin-top:4px">${fmtWhen(x.from)} → ${fmtWhen(x.to)} · <b style="color:#fff">${fmtDur(x.to - x.from)}</b> · ${KIND[x.kind] || x.kind}${x.note ? '<br><span style="opacity:.8">' + esc(x.note) + '</span>' : ''}</div>`).join('') : '<div class="small">Nicio întrerupere înregistrată.</div>';
+  return h;
+}
+
 // ---------- Acces de acasă (pe ecranul principal) ----------
 let rcCache = { key: '', at: 0, qr: '' };
 function renderRemote() {
+  const pw = $('#pwBody'); if (pw) pw.innerHTML = powerHtml();
   const row = $('#remoteRow'), card = $('#remoteCard'); if (!row) return;
   const r = S.remote || {}, on = r.mode === 'serve' || r.mode === 'funnel';
   const kind = r.mode === 'funnel' ? 'link public' : 'acces privat';

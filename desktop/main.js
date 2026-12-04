@@ -199,12 +199,34 @@ function openControl() {
   control.on('closed', () => { control = null; });
 }
 
+// ---------- MEREU PORNIT ----------
+// 1) cât rulează aplicația, Windows nu are voie să adoarmă PC-ul sau să stingă ecranele;
+// 2) în setările de alimentare ale Windows: repaus, hibernare și stingerea ecranului = Niciodată
+//    (ca să nu adoarmă nici în cele câteva secunde dintre o repornire și pornirea aplicației).
+const awake = { blockers: false, windows: null, at: 0 };
+function keepAwake() {
+  try {
+    const a = powerSaveBlocker.start('prevent-display-sleep');
+    const b = powerSaveBlocker.start('prevent-app-suspension');
+    awake.blockers = powerSaveBlocker.isStarted(a) && powerSaveBlocker.isStarted(b);
+  } catch {}
+  if (process.platform !== 'win32') return;
+  const sets = ['monitor-timeout-ac', 'monitor-timeout-dc', 'standby-timeout-ac', 'standby-timeout-dc', 'hibernate-timeout-ac', 'hibernate-timeout-dc'];
+  let left = sets.length, bad = 0;
+  for (const s of sets) {
+    const p = spawn('powercfg', ['/change', s, '0'], { windowsHide: true });
+    const done = (ok) => { if (!ok) bad++; if (--left === 0) { awake.windows = bad === 0; awake.at = Date.now(); } };
+    p.on('error', () => done(false)); p.on('exit', (c) => done(c === 0));
+  }
+}
+global.panouAwake = awake;
+
 app.on('second-instance', openControl);
 app.on('window-all-closed', () => { /* rămâne pornit în bara de sistem */ });
 app.on('before-quit', () => { quitting = true; });
 app.whenReady().then(() => {
   app.setLoginItemSettings({ openAtLogin: true });          // pornește singur cu Windows / macOS (și după o pană de curent)
-  powerSaveBlocker.start('prevent-display-sleep');          // ecranul nu intră în standby
+  keepAwake();                                              // PC-ul și ecranele nu adorm niciodată
   afterUpdateCheck();
   server.start(() => {
     openPlayer(); openControl();

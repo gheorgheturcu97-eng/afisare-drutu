@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.3.1
+**PC-ul panoului mereu pornit**
+- Cât rulează aplicația, Windows nu mai are voie să adoarmă PC-ul sau să stingă ecranele.
+- La fiecare pornire, aplicația pune în setările de alimentare ale Windows: repaus, hibernare și stingerea ecranului = Niciodată.
+- Setări → **PC-ul panoului**: arată dacă „Mereu pornit” e activ și **istoricul întreruperilor** (PC oprit sau fără curent, adormit, fără internet / Tailscale), cu ora și durata.
+
 ## 1.3.0
 **Acces de acasă fără griji**
 - Accesul de oriunde pornit din aplicație (link public sau acces privat) **pornește singur** după repornirea PC-ului și **se repornește singur** dacă pică (verificare la 2 minute).
