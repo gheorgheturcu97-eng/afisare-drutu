@@ -67,7 +67,7 @@ function openPlayer() {
     webPreferences: { backgroundThrottling: false },
   });
   player.loadURL(URL + '/player.html');
-  player.once('ready-to-show', () => { player.show(); placePlayer(); });
+  player.once('ready-to-show', () => { player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
   player.webContents.on('render-process-gone', (_e, det) => { log('ecranul s-a oprit: ' + det.reason); restartPlayer('proces grafic oprit'); });
   player.webContents.on('did-fail-load', () => setTimeout(() => player && !player.isDestroyed() && player.reload(), 3000));
   let hang = null;
@@ -78,7 +78,7 @@ function openPlayer() {
 let restarting = false;
 function restartPlayer(why) {
   if (restarting) return; restarting = true;
-  log('repornesc ecranul: ' + why);
+  log('repornesc ecranul: ' + why); try { server.addEvent('Ecranul panoului repornit (' + why + ')'); } catch {}
   const old = player; player = null;
   try { if (old && !old.isDestroyed()) { old.removeAllListeners('closed'); old.destroy(); } } catch {}
   setTimeout(() => { restarting = false; if (!player) openPlayer(); }, 1500);
@@ -94,9 +94,61 @@ setInterval(() => {
   else reloads = 0;
 }, 15000);
 
+// ---------- ECRANUL RĂMÂNE AL NOSTRU ----------
+// La 5 secunde: dacă altă fereastră (ex. ScreenCloud) a acoperit panoul, dacă fereastra a fost ascunsă,
+// minimizată sau mutată, o readucem deasupra, pe tot ecranul de afară.
+let identUntil = 0, lastFix = 0, lastPlace = 0;
+setInterval(() => {
+  if (!player || player.isDestroyed() || restarting || Date.now() < identUntil) return;
+  let fixed = '';
+  try {
+    if (player.isMinimized()) { player.restore(); fixed = 'era minimizat'; }
+    if (!player.isVisible()) { player.showInactive(); fixed = fixed || 'era ascuns'; }
+    const d = targetDisplay(), b = player.getBounds();
+    const off = Math.abs(b.x - d.bounds.x) > 2 || Math.abs(b.y - d.bounds.y) > 2 || Math.abs(b.width - d.bounds.width) > 2 || Math.abs(b.height - d.bounds.height) > 2;
+    if (off && Date.now() - lastPlace > 30000) { lastPlace = Date.now(); placePlayer(); fixed = fixed || 'nu mai era pe tot ecranul de afară'; }
+    // deasupra tuturor doar când panoul are ecranul lui; cu un singur ecran nu acoperim aplicația de control
+    const own = displays().length > 1 && !d.primary;
+    if (player.isAlwaysOnTop() !== own) player.setAlwaysOnTop(own, 'screen-saver');
+    if (own) player.moveTop();
+  } catch (e) { log('paza ecranului: ' + e.message); }
+  if (fixed && Date.now() - lastFix > 60000) { lastFix = Date.now(); log('ecran readus în față: ' + fixed); try { server.addEvent('Ecranul panoului readus în față (' + fixed + ')'); } catch {} }
+}, 5000);
+
+// Alte programe de afișare care se bat cu noi pe același ecran: le închidem și le scoatem de la pornire.
+const RIVALS = /screencloud/i;
+function run(cmd, args) { return new Promise((res) => { let out = ''; const p = spawn(cmd, args, { windowsHide: true }); p.stdout.on('data', (d) => out += d); p.on('error', () => res('')); p.on('exit', () => res(out)); }); }
+let rivalBusy = false, lastRunClean = 0;
+async function closeRivals() {
+  if (process.platform !== 'win32' || rivalBusy || server.settings().closeOthers === false) return;
+  rivalBusy = true;
+  try {
+    const out = await run('tasklist', ['/FO', 'CSV', '/NH']);
+    const names = [...new Set(out.split(/\r?\n/).map((l) => (l.match(/^"([^"]+)"/) || [])[1]).filter((n) => n && RIVALS.test(n)))];
+    for (const n of names) {
+      await run('taskkill', ['/F', '/T', '/IM', n]);
+      log('am închis ' + n); server.addEvent('Am închis ' + n + ', care se bătea cu panoul pe ecran');
+    }
+    if (names.length) setTimeout(() => { try { placePlayer(); player && player.moveTop(); } catch {} }, 1500);
+    if (names.length || Date.now() - lastRunClean > 30 * 60000) {   // scos de la pornirea automată (doar pentru utilizatorul curent)
+      lastRunClean = Date.now();
+      const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+      const reg = await run('reg', ['query', key]);
+      for (const line of reg.split(/\r?\n/)) {
+        const m = line.match(/^\s{2,}(.+?)\s{2,}REG_\w+\s{2,}(.*)$/);
+        if (m && (RIVALS.test(m[1]) || RIVALS.test(m[2]))) { await run('reg', ['delete', key, '/v', m[1], '/f']); log('scos de la pornire: ' + m[1]); server.addEvent('Am scos ' + m[1] + ' de la pornirea automată a Windows'); }
+      }
+    }
+  } catch (e) { log('închidere alte programe: ' + e.message); }
+  rivalBusy = false;
+}
+setTimeout(closeRivals, 5000); setInterval(closeRivals, 20000);
+
 function identify() {
+  identUntil = Date.now() + 4500;
   for (const [i, d] of displays().entries()) {
     const w = new BrowserWindow({ ...d.bounds, frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true });
+    w.setAlwaysOnTop(true, 'screen-saver');
     const html = `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:rgba(15,23,42,.85);color:#fff;font:900 30vh system-ui;flex-direction:column;text-align:center">${i + 1}<div style="font-size:12vh;font-weight:800">${roleOf(d)}</div></body>`;
     w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     setTimeout(() => !w.isDestroyed() && w.close(), 4000);

@@ -176,6 +176,10 @@ function onState(s) {
   if (s.black || !P.panelOpen(s.settings, new Date())) return dark('');
   if (s.live && s.live.liveId !== playedLive) return startLive(s.live);
   if (!s.live && cur?.mode === 'live') return next();
+  if (!cur && !lastId && s.resumeId) {            // prima pornire după o repornire: reia de la slide-ul unde a rămas
+    const l = playlist(), k = l.findIndex(x => x.id === s.resumeId);
+    if (k >= 0) lastId = l[(k - 1 + l.length) % l.length].id;
+  }
   if (!cur || cur.mode === 'dark') return next();
   if (cur.mode === 'list') {
     const now = s.items.find(x => x.id === cur.item.id);

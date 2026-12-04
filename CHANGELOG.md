@@ -1,5 +1,12 @@
 # Ce e nou
 
+## 1.4.0
+**Panoul își ia mereu ecranul înapoi**
+- Ecranul de afară stă **deasupra oricărei alte ferestre**. La fiecare 5 secunde aplicația verifică: dacă a fost acoperit, ascuns, minimizat sau mutat, îl readuce singură pe tot ecranul de afară.
+- **ScreenCloud** (sau alt program de afișare care se bate pe ecran) e **închis automat** și scos de la pornirea Windows. Se poate opri din Setări → PC-ul panoului.
+- După o repornire, panoul **reia de la slide-ul unde a rămas**, apoi continuă programul obișnuit.
+- Setări → PC-ul panoului: lista „Ce a reparat aplicația singură” (ecran readus în față, ScreenCloud închis, ecran repornit), cu ora.
+
 ## 1.3.1
 **PC-ul panoului mereu pornit**
 - Cât rulează aplicația, Windows nu mai are voie să adoarmă PC-ul sau să stingă ecranele.

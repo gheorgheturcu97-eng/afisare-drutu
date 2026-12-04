@@ -65,7 +65,8 @@ delete db.pin;
 db.settings = cleanSettings(db.settings || {});
 db.items = (db.items || []).map(cleanItem).filter(Boolean);
 db.remote = db.remote && typeof db.remote === 'object' ? db.remote : { mode: null, url: '' };   // accesul de oriunde dorit (pornit din aplicație)
-db.outages = Array.isArray(db.outages) ? db.outages.slice(-15) : [];   // istoricul opririlor: PC oprit, adormit, fără internet
+db.outages = Array.isArray(db.outages) ? db.outages.slice(-15) : [];
+db.events = Array.isArray(db.events) ? db.events.slice(-20) : [];      // ce a reparat aplicația singură   // istoricul opririlor: PC oprit, adormit, fără internet
 save();
 
 function save() {
@@ -105,6 +106,7 @@ function cleanSettings(b) {
   return {
     imageSeconds: num(b.imageSeconds, 2, 3600, 10),
     rotate: b.rotate !== false,
+    closeOthers: b.closeOthers !== false,       // închide singur alte programe de afișare (ScreenCloud) care acoperă panoul
     brightness: num(b.brightness, 5, 100, 100),
     nightBrightness: num(b.nightBrightness, 5, 100, 60),
     nightFrom: hhmm(b.nightFrom, '20:00'),
@@ -137,7 +139,14 @@ function aliveTick() {
   const now = Date.now();
   if (now - lastTick > 3 * 60000) addOutage(lastTick, now, 'adormit');
   lastTick = now;
-  try { fs.writeFileSync(ALIVE, JSON.stringify({ t: now })); } catch {}
+  try { fs.writeFileSync(ALIVE, JSON.stringify({ t: now, nowId: status.nowId || resumeId || '' })); } catch {}
+}
+let resumeId = '';
+try { resumeId = String(JSON.parse(fs.readFileSync(ALIVE, 'utf8')).nowId || ''); } catch {}
+function addEvent(text) {
+  db.events.push({ t: Date.now(), text: String(text).slice(0, 160) });
+  db.events = db.events.slice(-20); save();
+  try { broadcast(); } catch {}
 }
 function aliveStart() {
   try { const t = JSON.parse(fs.readFileSync(ALIVE, 'utf8')).t; if (t) addOutage(t, Date.now(), 'oprit'); } catch {}
@@ -154,7 +163,8 @@ function publicState(_sess) {
       ai: { claude: !!s.ai?.anthropicKey, images: !!s.ai?.openaiKey },
     },
     desktop: !!global.panouDesktop, version: VERSION,
-    power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows } : null, outages: db.outages.slice(-6).reverse() },
+    power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
+    resumeId: status.nowId || resumeId,          // după o repornire, ecranul reia de la slide-ul unde a rămas
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
 }
@@ -995,5 +1005,5 @@ function start(cb) {
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
 }
-module.exports = { state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, remoteHealth: () => ({ ...remoteHealth }) };
+module.exports = { state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();
