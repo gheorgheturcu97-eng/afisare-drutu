@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.4.2
+**Nu mai rămâne înghețată**
+- Dacă la pornire găsește o copie a aplicației care nu mai răspunde (înghețată), o închide și pornește curat. Înainte, în cazul ăsta „nu se deschidea aplicația”, panoul rămânea blocat, iar linkul de acasă se încărca la nesfârșit.
+- Dacă placa video cade de 3 ori în 24 de ore, aplicația trece singură pe afișare fără accelerare grafică (mai sigură pe Intel UHD) și se repornește.
+- Jurnalul (app.log) notează fiecare pornire și versiunea.
+
 ## 1.4.1
 - **Banda „Versiune nouă”** sus pe ecranul principal (pe tabletă și pe telefon): arată descărcarea, apoi un buton mare **Instalează acum**.
 - La fiecare deschidere a aplicației de control se caută imediat o versiune nouă; în rest, verificare la fiecare oră (înainte: la 4 ore).

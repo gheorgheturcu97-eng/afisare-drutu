@@ -10,7 +10,25 @@ const { spawn } = require('child_process');
 // ca redenumirea aplicației să nu piardă nimic la actualizare. Trebuie înainte de orice getPath('userData').
 app.setPath('userData', path.join(app.getPath('appData'), 'Afișare Druțu'));
 
-if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+// ---------- O SINGURĂ COPIE, DAR NU UNA ÎNGHEȚATĂ ----------
+// Dacă aplicația pare deja pornită, verificăm că răspunde. Dacă nu răspunde (copie înghețată),
+// o închidem și pornim din nou curat — altfel „nu se deschide aplicația” și panoul rămâne blocat.
+if (!app.requestSingleInstanceLock()) {
+  const http = require('http');
+  const r = http.get({ host: '127.0.0.1', port: 8080, path: '/api/ping', timeout: 6000 }, (x) => { x.resume(); app.quit(); process.exit(0); });
+  const frozen = () => {
+    try { fs.appendFileSync(path.join(app.getPath('userData'), 'app.log'), new Date().toISOString() + ' copie înghețată găsită la pornire: o închid și pornesc din nou\n'); } catch {}
+    if (process.platform === 'win32') {
+      const k = spawn('taskkill', ['/F', '/T', '/IM', path.basename(process.execPath), '/FI', 'PID ne ' + process.pid], { windowsHide: true });
+      k.on('exit', () => setTimeout(() => { app.relaunch(); app.exit(0); }, 3000)); k.on('error', () => { app.quit(); process.exit(0); });
+    } else { app.quit(); process.exit(0); }
+  };
+  r.on('timeout', () => { r.destroy(); frozen(); }); r.on('error', frozen);
+  return;
+}
+// Placa video a căzut de mai multe ori → afișare fără accelerare grafică (mai sigur pe Intel UHD).
+const SAFE_GFX = path.join(app.getPath('userData'), 'grafica-sigura');
+if (fs.existsSync(SAFE_GFX)) app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');   // video cu sunet fără click
 process.env.PANOU_DATA = app.getPath('userData');                                // playlist + fișiere încărcate
 
@@ -68,7 +86,7 @@ function openPlayer() {
   });
   player.loadURL(URL + '/player.html');
   player.once('ready-to-show', () => { player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
-  player.webContents.on('render-process-gone', (_e, det) => { log('ecranul s-a oprit: ' + det.reason); restartPlayer('proces grafic oprit'); });
+  player.webContents.on('render-process-gone', (_e, det) => { log('ecranul s-a oprit: ' + det.reason); gfxCrash('ecran ' + det.reason); restartPlayer('proces grafic oprit'); });
   player.webContents.on('did-fail-load', () => setTimeout(() => player && !player.isDestroyed() && player.reload(), 3000));
   let hang = null;
   player.on('unresponsive', () => { hang = setTimeout(() => restartPlayer('blocat'), 20000); });
@@ -278,7 +296,22 @@ global.panouAwake = awake;
 app.on('second-instance', openControl);
 app.on('window-all-closed', () => { /* rămâne pornit în bara de sistem */ });
 app.on('before-quit', () => { quitting = true; });
+// numărăm căderile grafice; la 3 în 24 de ore trecem pe afișare fără accelerare grafică (de la următoarea pornire)
+const gfxCrashes = [];
+function gfxCrash(what) {
+  const now = Date.now(); gfxCrashes.push(now);
+  while (gfxCrashes.length && now - gfxCrashes[0] > 24 * 3600e3) gfxCrashes.shift();
+  if (gfxCrashes.length >= 3 && !fs.existsSync(SAFE_GFX)) {
+    try { fs.writeFileSync(SAFE_GFX, new Date().toISOString() + ' ' + what); } catch {}
+    log('3 căderi grafice în 24 h: trec pe afișare fără accelerare grafică');
+    try { server.addEvent('Placa video a căzut de 3 ori: trec pe afișarea sigură și repornesc aplicația'); } catch {}
+    setTimeout(() => { quitting = true; stopWatchdog(true); app.relaunch(); app.exit(0); }, 3000);
+  }
+}
+app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU' && d.reason !== 'clean-exit') { log('procesul plăcii video s-a oprit: ' + d.reason); gfxCrash('GPU ' + d.reason); } });
+
 app.whenReady().then(() => {
+  log(`pornit ${server.VERSION}${fs.existsSync(SAFE_GFX) ? ' (afișare fără accelerare grafică)' : ''}`);
   app.setLoginItemSettings({ openAtLogin: true });          // pornește singur cu Windows / macOS (și după o pană de curent)
   keepAwake();                                              // PC-ul și ecranele nu adorm niciodată
   afterUpdateCheck();
