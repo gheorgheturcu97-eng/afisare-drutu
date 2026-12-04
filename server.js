@@ -164,6 +164,7 @@ function publicState(_sess) {
     },
     desktop: !!global.panouDesktop, version: VERSION,
     power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
+    update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto }) => ({ state, version, percent, auto }))(global.panouDesktop.update()) : null,
     resumeId: status.nowId || resumeId,          // după o repornire, ecranul reia de la slide-ul unde a rămas
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
@@ -1005,5 +1006,5 @@ function start(cb) {
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
 }
-module.exports = { state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
+module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();

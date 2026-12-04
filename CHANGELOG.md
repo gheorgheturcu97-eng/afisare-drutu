@@ -1,5 +1,9 @@
 # Ce e nou
 
+## 1.4.1
+- **Banda „Versiune nouă”** sus pe ecranul principal (pe tabletă și pe telefon): arată descărcarea, apoi un buton mare **Instalează acum**.
+- La fiecare deschidere a aplicației de control se caută imediat o versiune nouă; în rest, verificare la fiecare oră (înainte: la 4 ore).
+
 ## 1.4.0
 **Panoul își ia mereu ecranul înapoi**
 - Ecranul de afară stă **deasupra oricărei alte ferestre**. La fiecare 5 secunde aplicația verifică: dacă a fost acoperit, ascuns, minimizat sau mutat, îl readuce singură pe tot ecranul de afară.

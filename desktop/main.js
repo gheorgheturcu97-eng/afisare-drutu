@@ -175,15 +175,17 @@ function setupUpdater() {
   try { updater = require('electron-updater').autoUpdater; } catch (e) { log('updater indisponibil: ' + e.message); upd.auto = false; return; }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = false;
-  updater.on('checking-for-update', () => { upd.state = 'checking'; });
-  updater.on('update-not-available', () => { upd.state = 'latest'; });
-  updater.on('update-available', (i) => { upd.state = 'downloading'; upd.version = i.version; upd.percent = 0; log('versiune nouă: ' + i.version); });
-  updater.on('download-progress', (p) => { upd.state = 'downloading'; upd.percent = Math.round(p.percent); });
-  updater.on('update-downloaded', (i) => { upd.state = 'ready'; upd.version = i.version; upd.percent = 100; log('descărcat: ' + i.version); });
-  updater.on('error', (e) => { upd.state = 'error'; upd.error = String(e && e.message || e).slice(0, 300); log('updater: ' + upd.error); });
+  // fiecare schimbare ajunge imediat pe ecranul principal (banda „Versiune nouă”)
+  let lastPct = -10; const ping = () => { try { server.notify(); } catch {} };
+  updater.on('checking-for-update', () => { upd.state = 'checking'; ping(); });
+  updater.on('update-not-available', () => { upd.state = 'latest'; ping(); });
+  updater.on('update-available', (i) => { upd.state = 'downloading'; upd.version = i.version; upd.percent = 0; lastPct = 0; log('versiune nouă: ' + i.version); ping(); });
+  updater.on('download-progress', (p) => { upd.state = 'downloading'; upd.percent = Math.round(p.percent); if (upd.percent - lastPct >= 5) { lastPct = upd.percent; ping(); } });
+  updater.on('update-downloaded', (i) => { upd.state = 'ready'; upd.version = i.version; upd.percent = 100; log('descărcat: ' + i.version); ping(); });
+  updater.on('error', (e) => { upd.state = 'error'; upd.error = String(e && e.message || e).slice(0, 300); log('updater: ' + upd.error); ping(); });
   const check = () => updater.checkForUpdates().catch(() => {});
   setTimeout(check, 30000);
-  setInterval(check, 4 * 3600e3);
+  setInterval(check, 3600e3);                                // verifică la fiecare oră (și la fiecare deschidere a aplicației de control)
   // instalare automată doar într-un moment sigur: noaptea (3–5) sau când panoul e oprit, și niciodată în timpul unei redări „acum”
   setInterval(() => {
     if (upd.state !== 'ready') return;
@@ -220,7 +222,7 @@ global.panouDesktop = {
   displayInfo,
   update: () => ({ ...upd }),
   updateAction: (a) => {
-    if (a === 'check') { if (updater) updater.checkForUpdates().catch(() => {}); return { ok: !!updater }; }
+    if (a === 'check') { if (updater && !['downloading', 'ready'].includes(upd.state)) updater.checkForUpdates().catch(() => {}); return { ok: !!updater }; }
     if (a === 'install') return { ok: installUpdate('manual') };
     return { ok: false };
   },
