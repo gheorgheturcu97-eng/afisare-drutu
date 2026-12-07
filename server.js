@@ -184,6 +184,7 @@ function publicState(_sess) {
     power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows, task: global.panouAwake.task, panel: global.panouAwake.panel } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
     update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto }) => ({ state, version, percent, auto }))(global.panouDesktop.update()) : null,
     resume: { id: status.nowId || resumeId, started: status.nowStarted || resumeStarted },   // după o repornire: reia exact de unde trebuia
+    simpleUrl: remoteHealth.simpleUrl || '',
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
 }
@@ -456,6 +457,18 @@ async function remoteGuard() {
     }
     // 2) o dată pe pornire: mod nesupravegheat, ca Tailscale să rămână conectat după orice repornire a PC-ului
     if (process.platform === 'win32' && !unattendedDone && st0.running) { unattendedDone = true; if (await tsUp(['--unattended'])) console.log('Tailscale: mod nesupravegheat activ'); }
+    // 3) adresa simplă, fără certificat și fără firewall: http://<adresa Tailscale a PC-ului> (port 80)
+    //    Merge prin Tailscale însuși (pe care Windows îl lasă mereu), deci nu depinde de firewall-ul Windows
+    //    și nici de certificatul HTTPS. E vizibilă doar din contul Tailscale al Primăriei.
+    if (st0.running) {
+      const ip4 = (st0.ips || []).find((x) => x.includes('.'));
+      if (ip4 && remoteHealth.simpleUrl !== 'http://' + ip4) { remoteHealth.simpleUrl = 'http://' + ip4; try { broadcast(); } catch {} }
+      const ss = await tsRun(['serve', 'status', '--json'], 15000);
+      if (!/:80"|"80"/.test(ss.out || '')) {
+        const r = await tsRun(['serve', '--bg', '--http=80', String(PORT)], 30000);
+        if (r.code === 0) addEvent('Am pornit adresa simplă de acasă: http://' + ((st0.ips || []).find((x) => x.includes('.')) || st0.dnsName || 'adresa-tailscale'));
+      }
+    }
     if (!db.remote.mode) {   // prima pornire după 1.2: preluăm ce era deja pornit în Tailscale
       const st = await remoteStatus();
       if (st.serve) { db.remote = { mode: st.funnel ? 'funnel' : 'serve', url: st.url || '' }; save(); }

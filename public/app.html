@@ -1105,7 +1105,7 @@ function renderRemote() {
   card.classList.toggle('hidden', !show);
   if (!show) return;
   const key = r.mode + '|' + r.url;
-  const draw = () => { card.innerHTML = `${rcCache.qr ? `<div style="width:110px;flex:none;background:#fff;border-radius:10px;padding:6px">${rcCache.qr}</div>` : ''}<div class="grow" style="min-width:0"><div class="small">De acasă, ${r.mode === 'funnel' ? 'din orice browser' : 'de pe telefoanele cu Tailscale'} — scanează sau deschide:</div><b style="color:#fff;word-break:break-all;font-size:17px">${esc(r.url)}</b><div class="small" style="margin-top:4px">Intri cu parola de administrator sau cu PIN-ul de operator.</div></div>`; };
+  const draw = () => { card.innerHTML = `${rcCache.qr ? `<div style="width:110px;flex:none;background:#fff;border-radius:10px;padding:6px">${rcCache.qr}</div>` : ''}<div class="grow" style="min-width:0"><div class="small">De acasă, ${r.mode === 'funnel' ? 'din orice browser' : 'de pe telefoanele cu Tailscale'} — scanează sau deschide:</div><b style="color:#fff;word-break:break-all;font-size:17px">${esc(r.url)}</b>${S.simpleUrl ? `<div class="small" style="margin-top:6px">Din contul Tailscale al Primăriei merge și: <b style="color:#fff">${esc(S.simpleUrl)}</b></div>` : ''}<div class="small" style="margin-top:4px">Intri cu parola de administrator sau cu PIN-ul de operator.</div></div>`; };
   if (rcCache.key === key && rcCache.qr) return draw();
   rcCache = { key, at: Date.now(), qr: '' }; draw();
   api('GET', '/api/remote').then(x => { if (rcCache.key === key) { rcCache.qr = x.qr || ''; draw(); } }).catch(() => {});

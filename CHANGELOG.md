@@ -1,5 +1,9 @@
 # Ce e nou
 
+## 1.5.1
+- **Adresa simplă de acasă: `http://100.102.215.95`** (fără `:8080`, fără `https`). Trece prin Tailscale însuși, deci nu mai depinde de firewall-ul Windows (care bloca portul 8080 după actualizări) și nici de certificatul HTTPS. Merge de pe orice dispozitiv din contul Tailscale al Primăriei. Aplicația o pornește și o verifică singură la 2 minute.
+- Adresa apare pe ecranul tabletă, sub codul QR.
+
 ## 1.5.0
 **Totul automat, orice s-ar întâmpla**
 - **Reluare sincronizată cu ceasul:** după o pană de curent sau o repornire, panoul continuă exact de unde ar fi fost dacă nu se oprea (inclusiv din mijlocul unui clip sau al unui PDF), nu de la început.
