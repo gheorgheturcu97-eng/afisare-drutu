@@ -1,5 +1,12 @@
 # Ce e nou
 
+## 1.4.3
+**Tailscale se trezește singur**
+- Dacă Tailscale e deconectat pe PC-ul panoului (de exemplu după o repornire), aplicația îl pornește singură în cel mult 2 minute: serviciul Tailscale, programul de lângă ceas și conexiunea.
+- O dată la fiecare pornire, Tailscale e pus în **mod nesupravegheat**, ca să rămână conectat după orice repornire a PC-ului, fără să-l deschidă cineva.
+- Singurul caz pe care nu-l poate rezolva singură: Tailscale cere autentificare cu Google. Atunci scrie clar asta pe ecranul tabletă.
+- Ce a reparat apare în Setări → PC-ul panoului → „Ce a reparat aplicația singură”.
+
 ## 1.4.2
 **Nu mai rămâne înghețată**
 - Dacă la pornire găsește o copie a aplicației care nu mai răspunde (înghețată), o închide și pornește curat. Înainte, în cazul ăsta „nu se deschidea aplicația”, panoul rămânea blocat, iar linkul de acasă se încărca la nesfârșit.

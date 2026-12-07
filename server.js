@@ -391,10 +391,53 @@ function setRemoteHealth(h) {
 async function online() {
   try { await fetch('https://controlplane.tailscale.com/key?v=1', { signal: AbortSignal.timeout(6000) }); return true; } catch { return false; }
 }
+// ---------- TREZIREA TAILSCALE ----------
+// Pe Windows, Tailscale se conectează doar cât rulează programul lui de lângă ceas (tailscale-ipn.exe).
+// După o repornire a PC-ului se poate întâmpla să nu pornească: atunci îl pornim noi, îl reconectăm
+// și îl punem în „mod nesupravegheat”, ca să rămână conectat după orice repornire.
+function runCmd(cmd, args, ms = 30000) {
+  return new Promise((resolve) => execFile(cmd, args, { timeout: ms, windowsHide: true }, (e, out, err) => resolve({ code: e ? (e.code ?? 1) : 0, out: String(out || '') + String(err || '') })));
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// „tailscale up” cere uneori să repeți toate setările existente; folosim comanda exactă pe care o sugerează chiar Tailscale
+async function tsUp(extra) {
+  let r = await tsRun(['up', ...extra], 45000);
+  if (r.code !== 0) {
+    const m = (r.err + '\n' + r.out).match(/^\s*tailscale(?:\.exe)? up( .*)$/m);
+    if (m) { const args = m[1].trim().split(/\s+/); for (const x of extra) if (!args.includes(x)) args.push(x); r = await tsRun(['up', ...args], 45000); }
+  }
+  return r.code === 0;
+}
+let lastWake = 0, unattendedDone = false;
+async function wakeTailscale(st) {
+  if (process.platform !== 'win32' || Date.now() - lastWake < 90000) return '';
+  lastWake = Date.now();
+  const did = [];
+  if (!st.state || ['Eroare', '?', 'NoState'].includes(st.state)) {           // serviciul Windows al Tailscale nu răspunde
+    const r = await runCmd('sc', ['start', 'Tailscale']); if (r.code === 0) did.push('serviciul Tailscale');
+  }
+  const tl = await runCmd('tasklist', ['/FI', 'IMAGENAME eq tailscale-ipn.exe', '/NH']);
+  if (!/tailscale-ipn\.exe/i.test(tl.out)) {                                   // programul de lângă ceas nu rulează
+    const gui = path.join(path.dirname(tsBinary()), 'tailscale-ipn.exe');
+    try { spawn(gui, [], { detached: true, stdio: 'ignore' }).unref(); did.push('programul Tailscale de lângă ceas'); await sleep(10000); } catch {}
+  }
+  const now = await remoteStatus();
+  if (!now.running && now.state !== 'NeedsLogin') { if (await tsUp(['--unattended'])) { did.push('conexiunea'); unattendedDone = true; } }
+  return did.join(', ');
+}
+
 let guarding = false;
 async function remoteGuard() {
   if (guarding) return; guarding = true;
   try {
+    // 1) Tailscale oprit sau deconectat? îl trezim singuri (în afară de cazul în care cere autentificare cu Google)
+    const st0 = await remoteStatus();
+    if (st0.installed && !st0.running && st0.state !== 'NeedsLogin') {
+      const did = await wakeTailscale(st0);
+      if (did) addEvent('Tailscale era deconectat: am pornit ' + did);
+    }
+    // 2) o dată pe pornire: mod nesupravegheat, ca Tailscale să rămână conectat după orice repornire a PC-ului
+    if (process.platform === 'win32' && !unattendedDone && st0.running) { unattendedDone = true; if (await tsUp(['--unattended'])) console.log('Tailscale: mod nesupravegheat activ'); }
     if (!db.remote.mode) {   // prima pornire după 1.2: preluăm ce era deja pornit în Tailscale
       const st = await remoteStatus();
       if (st.serve) { db.remote = { mode: st.funnel ? 'funnel' : 'serve', url: st.url || '' }; save(); }
