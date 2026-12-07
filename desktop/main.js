@@ -203,14 +203,14 @@ function setupUpdater() {
   updater.on('error', (e) => { upd.state = 'error'; upd.error = String(e && e.message || e).slice(0, 300); log('updater: ' + upd.error); ping(); });
   const check = () => updater.checkForUpdates().catch(() => {});
   setTimeout(check, 30000);
-  setInterval(check, 3600e3);                                // verifică la fiecare oră (și la fiecare deschidere a aplicației de control)
-  // instalare automată doar într-un moment sigur: noaptea (3–5) sau când panoul e oprit, și niciodată în timpul unei redări „acum”
+  setInterval(check, 5 * 60000);                             // verifică la fiecare 5 minute (și la fiecare deschidere a aplicației de control)
+  // instalare automată imediat ce s-a descărcat: aplicația se repornește ~30 de secunde și panoul revine singur,
+  // la slide-ul unde a rămas. Singura excepție: o redare „acum” (live) în desfășurare — atunci așteptăm să se termine.
   setInterval(() => {
     if (upd.state !== 'ready') return;
-    const h = new Date().getHours(), st = server.state ? server.state() : {};
-    const safe = !st.live && (st.black || st.closed || (h >= 3 && h < 5));
-    if (safe) installUpdate('automat');
-  }, 5 * 60000);
+    const st = server.state ? server.state() : {};
+    if (!st.live) installUpdate('automat, imediat');
+  }, 60000);
 }
 function installUpdate(how) {
   if (!updater || upd.state !== 'ready') return false;

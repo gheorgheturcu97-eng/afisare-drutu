@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.4.4
+**Actualizări imediate**
+- Aplicația caută o versiune nouă la fiecare **5 minute** (înainte: la o oră).
+- Imediat ce s-a descărcat, **o instalează și se repornește singură** (~30 de secunde), fără să mai aștepte noaptea. Panoul revine la slide-ul unde a rămas.
+- Singura excepție: dacă rulează o redare „acum” (live), așteaptă să se termine.
+
 ## 1.4.3
 **Tailscale se trezește singur**
 - Dacă Tailscale e deconectat pe PC-ul panoului (de exemplu după o repornire), aplicația îl pornește singură în cel mult 2 minute: serviciul Tailscale, programul de lângă ceas și conexiunea.

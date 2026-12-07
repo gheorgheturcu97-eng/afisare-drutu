@@ -1076,7 +1076,7 @@ function renderUpdBanner() {
   el.innerHTML = `<b style="font-size:18px">Versiune nouă ${esc(u.version)} — gata de instalat</b>`
     + (isAdmin()
       ? `<div style="margin-top:4px;opacity:.9">Durează cam 30 de secunde. Panoul se stinge scurt și pornește singur. Nu se pierde nimic.</div><button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>`
-      : `<div style="margin-top:4px;opacity:.9">Se instalează singură la noapte. Administratorul o poate instala și acum.</div>`);
+      : `<div style="margin-top:4px;opacity:.9">Se instalează singură în cel mult un minut. Panoul se stinge scurt și revine.</div>`);
   const go = $('#updGo');
   if (go) go.onclick = () => { if (!confirm('Aplicația se închide câteva secunde, se actualizează și pornește din nou. Continui?')) return; go.disabled = true; go.textContent = 'Se instalează… revine în 30 de secunde'; api('POST', '/api/update', { action: 'install' }).catch(e => toast(e.message)); };
 }
@@ -1119,7 +1119,7 @@ async function drawUpdate(action) {
   const st = {
     checking: 'Verific dacă există o versiune nouă…',
     downloading: `Se descarcă versiunea ${esc(u.version)}… ${u.percent || 0}%`,
-    ready: `Versiunea <b style="color:#fff">${esc(u.version)}</b> e descărcată. Se instalează singură noaptea (3–5) sau când panoul e oprit — ori apasă acum.`,
+    ready: `Versiunea <b style="color:#fff">${esc(u.version)}</b> e descărcată și se instalează singură în cel mult un minut (aplicația repornește ~30 de secunde).`,
     latest: 'Ai ultima versiune.', error: 'Eroare la verificare: ' + esc(u.error), idle: '',
   }[u.state] || '';
   let h = `Versiunea instalată: <b style="color:#fff">${esc(u.current)}</b>${u.latest ? ` · cea mai nouă: <b style="color:#fff">${esc(u.latest)}</b>` : ''}`;
