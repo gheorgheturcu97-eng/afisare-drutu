@@ -51,7 +51,22 @@ function defaults() {
   };
 }
 let db;
-try { db = { ...defaults(), ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { db = defaults(); }
+// Citire sigură: dacă data.json e stricat (ex. pană de curent exact în timpul salvării), luăm copia de rezervă
+// data.json.bak, apoi cea mai nouă copie din folderul „backup”. Playlistul și setările nu se pierd.
+function loadDb() {
+  const tries = [DATA, DATA + '.bak'];
+  try { const dir = path.join(DATA_DIR, 'backup'); tries.push(...fs.readdirSync(dir).filter((f) => f.startsWith('data-')).sort().reverse().map((f) => path.join(dir, f))); } catch {}
+  for (const f of tries) {
+    try {
+      const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (j && typeof j === 'object') { if (f !== DATA) { console.log('data.json stricat sau lipsă: refăcut din ' + path.basename(f)); dbRestoredFrom = path.basename(f); } return { ...defaults(), ...j }; }
+    } catch {}
+  }
+  return defaults();
+}
+let lastBak = 0;
+let dbRestoredFrom = '';
+try { db = loadDb(); } catch { db = defaults(); }
 db.secrets = db.secrets || {};
 db.auth = db.auth || null;
 db.sessions = Array.isArray(db.sessions) ? db.sessions : [];
@@ -70,7 +85,10 @@ db.events = Array.isArray(db.events) ? db.events.slice(-20) : [];      // ce a r
 save();
 
 function save() {
-  fs.writeFileSync(DATA + '.tmp', JSON.stringify(db, null, 2), { mode: 0o600 });
+  const txt = JSON.stringify(db, null, 2);
+  const fd = fs.openSync(DATA + '.tmp', 'w', 0o600); fs.writeSync(fd, txt); try { fs.fsyncSync(fd); } catch {} fs.closeSync(fd);   // scris efectiv pe disc
+  // înainte să-l înlocuim: data.json-ul bun de acum devine copia de rezervă (cel mult o dată la 10 minute)
+  try { if (Date.now() - lastBak > 600000 && fs.existsSync(DATA)) { JSON.parse(fs.readFileSync(DATA, 'utf8')); fs.copyFileSync(DATA, DATA + '.bak'); lastBak = Date.now(); } } catch {}
   fs.renameSync(DATA + '.tmp', DATA);
   try { fs.chmodSync(DATA, 0o600); } catch {}
 }
@@ -139,10 +157,10 @@ function aliveTick() {
   const now = Date.now();
   if (now - lastTick > 3 * 60000) addOutage(lastTick, now, 'adormit');
   lastTick = now;
-  try { fs.writeFileSync(ALIVE, JSON.stringify({ t: now, nowId: status.nowId || resumeId || '' })); } catch {}
+  try { fs.writeFileSync(ALIVE, JSON.stringify({ t: now, nowId: status.nowId || resumeId || '', started: status.nowStarted || resumeStarted || 0 })); } catch {}
 }
-let resumeId = '';
-try { resumeId = String(JSON.parse(fs.readFileSync(ALIVE, 'utf8')).nowId || ''); } catch {}
+let resumeId = '', resumeStarted = 0;                       // de unde reia panoul după o repornire
+try { const a = JSON.parse(fs.readFileSync(ALIVE, 'utf8')); resumeId = String(a.nowId || ''); resumeStarted = Number(a.started) || 0; } catch {}
 function addEvent(text) {
   db.events.push({ t: Date.now(), text: String(text).slice(0, 160) });
   db.events = db.events.slice(-20); save();
@@ -163,9 +181,9 @@ function publicState(_sess) {
       ai: { claude: !!s.ai?.anthropicKey, images: !!s.ai?.openaiKey },
     },
     desktop: !!global.panouDesktop, version: VERSION,
-    power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
+    power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows, task: global.panouAwake.task, panel: global.panouAwake.panel } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
     update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto }) => ({ state, version, percent, auto }))(global.panouDesktop.update()) : null,
-    resumeId: status.nowId || resumeId,          // după o repornire, ecranul reia de la slide-ul unde a rămas
+    resume: { id: status.nowId || resumeId, started: status.nowStarted || resumeStarted },   // după o repornire: reia exact de unde trebuia
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
   };
 }
@@ -760,7 +778,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readJson(req, 4096);
       status.lastBeat = Date.now();
       if (b.mem) status.playerMem = num(b.mem, 0, 1e12, 0);
-      if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); broadcast(); }
+      if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); status.nowStarted = num(b.started, 0, 9e15, Date.now()); broadcast(); }
       else if (b.id !== undefined && b.id !== status.nowId) { status.nowId = str(b.id, 40); status.now = str(b.text, 200); broadcast(); }
       return reply(res, 200, { ok: true });
     }
@@ -1045,6 +1063,7 @@ function start(cb) {
     console.log(db.auth.initial ? `  PIN:          ${db.auth.initial}\n` : '  Parolă:       setată de administrator\n');
     cb && cb();
     aliveStart();
+    if (dbRestoredFrom) addEvent('Datele erau stricate (probabil o pană de curent): le-am refăcut din ' + dbRestoredFrom);
     setTimeout(remoteGuard, 20000);                 // după pornire: Tailscale are nevoie de câteva secunde
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });

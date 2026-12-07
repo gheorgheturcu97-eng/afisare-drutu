@@ -1052,6 +1052,8 @@ function powerHtml() {
   h += `<div class="row" style="margin-top:10px"><span class="grow" style="font-size:14px;color:#fff">Închide singur ScreenCloud și alte programe de afișare care acoperă panoul</span><button class="sw ${S.settings.closeOthers !== false ? 'on' : ''}" id="sRivals" role="switch" aria-label="Închide alte programe"></button></div>`;
   const ev = p.events || [];
   if (ev.length) h += '<div style="margin-top:8px"><b style="color:#fff">Ce a reparat aplicația singură</b></div>' + ev.map(x => `<div class="small" style="margin-top:4px">${fmtWhen(x.t)} · ${esc(x.text)}</div>`).join('');
+  if (a && a.panel === false) h = '<div style="color:#ffb340;margin-bottom:6px">⚠ Ecranul de afară nu e detectat (cablul HDMI spre panou). Încerc singur să-l readuc la fiecare 2 minute.</div>' + h;
+  if (a && a.task) h += '<div class="small" style="margin-top:4px">✓ Paznic Windows activ: aplicația e repornită automat dacă se oprește.</div>';
   const o = p.outages || [];
   h += '<div style="margin-top:8px"><b style="color:#fff">Ultimele întreruperi</b></div>';
   h += o.length ? o.map(x => `<div class="small" style="margin-top:4px">${fmtWhen(x.from)} → ${fmtWhen(x.to)} · <b style="color:#fff">${fmtDur(x.to - x.from)}</b> · ${KIND[x.kind] || x.kind}${x.note ? '<br><span style="opacity:.8">' + esc(x.note) + '</span>' : ''}</div>`).join('') : '<div class="small">Nicio întrerupere înregistrată.</div>';

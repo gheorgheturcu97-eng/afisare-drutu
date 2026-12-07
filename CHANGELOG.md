@@ -1,5 +1,13 @@
 # Ce e nou
 
+## 1.5.0
+**Totul automat, orice s-ar întâmpla**
+- **Reluare sincronizată cu ceasul:** după o pană de curent sau o repornire, panoul continuă exact de unde ar fi fost dacă nu se oprea (inclusiv din mijlocul unui clip sau al unui PDF), nu de la început.
+- **Al doilea paznic, în Windows:** o sarcină programată pornește aplicația la logare și o verifică la fiecare 5 minute. O oprire intenționată din meniul „Ieșire” e respectată o oră, apoi panoul pornește din nou.
+- **Ecranul de afară pierdut (HDMI):** imaginea nu mai acoperă tableta; aplicația încearcă singură să readucă ecranul („extinde ecranele”) la 2 minute și pune imaginea la loc când revine.
+- **Datele nu se mai pierd:** dacă data.json se strică (pană de curent exact la salvare), aplicația îl reface singură din copia de rezervă.
+- La pornire, o copie a aplicației e declarată înghețată doar după 4 încercări (nu mai închide o copie care abia pornește).
+
 ## 1.4.4
 **Actualizări imediate**
 - Aplicația caută o versiune nouă la fiecare **5 minute** (înainte: la o oră).

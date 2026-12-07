@@ -13,17 +13,24 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Afișare Druțu'));
 // ---------- O SINGURĂ COPIE, DAR NU UNA ÎNGHEȚATĂ ----------
 // Dacă aplicația pare deja pornită, verificăm că răspunde. Dacă nu răspunde (copie înghețată),
 // o închidem și pornim din nou curat — altfel „nu se deschide aplicația” și panoul rămâne blocat.
+// Pornit de sarcina programată Windows (al doilea paznic): dacă panoul a fost oprit intenționat în ultima oră,
+// nu-l pornim; după o oră, îl pornim din nou (scopul e ca panoul să meargă mereu).
+const FROM_TASK = process.argv.includes('--paznic');
+if (FROM_TASK) {
+  try { const st = fs.statSync(path.join(app.getPath('userData'), 'oprit-intentionat')); if (Date.now() - st.mtimeMs < 3600e3) { app.quit(); process.exit(0); } } catch {}
+}
 if (!app.requestSingleInstanceLock()) {
+  // o copie rulează deja: o întrebăm de 4 ori (cât timp poate abia porni) înainte s-o declarăm înghețată
   const http = require('http');
-  const r = http.get({ host: '127.0.0.1', port: 8080, path: '/api/ping', timeout: 6000 }, (x) => { x.resume(); app.quit(); process.exit(0); });
-  const frozen = () => {
+  const ping = () => new Promise((res) => { const r = http.get({ host: '127.0.0.1', port: 8080, path: '/api/ping', timeout: 5000 }, (x) => { x.resume(); res(true); }); r.on('timeout', () => { r.destroy(); res(false); }); r.on('error', () => res(false)); });
+  (async () => {
+    for (let i = 0; i < 4; i++) { if (await ping()) { app.quit(); process.exit(0); } await new Promise((r) => setTimeout(r, 6000)); }
     try { fs.appendFileSync(path.join(app.getPath('userData'), 'app.log'), new Date().toISOString() + ' copie înghețată găsită la pornire: o închid și pornesc din nou\n'); } catch {}
     if (process.platform === 'win32') {
       const k = spawn('taskkill', ['/F', '/T', '/IM', path.basename(process.execPath), '/FI', 'PID ne ' + process.pid], { windowsHide: true });
       k.on('exit', () => setTimeout(() => { app.relaunch(); app.exit(0); }, 3000)); k.on('error', () => { app.quit(); process.exit(0); });
     } else { app.quit(); process.exit(0); }
-  };
-  r.on('timeout', () => { r.destroy(); frozen(); }); r.on('error', frozen);
+  })();
   return;
 }
 // Placa video a căzut de mai multe ori → afișare fără accelerare grafică (mai sigur pe Intel UHD).
@@ -85,7 +92,7 @@ function openPlayer() {
     webPreferences: { backgroundThrottling: false },
   });
   player.loadURL(URL + '/player.html');
-  player.once('ready-to-show', () => { player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
+  player.once('ready-to-show', () => { if (!panelPresent()) { checkPanel(); return; } player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
   player.webContents.on('render-process-gone', (_e, det) => { log('ecranul s-a oprit: ' + det.reason); gfxCrash('ecran ' + det.reason); restartPlayer('proces grafic oprit'); });
   player.webContents.on('did-fail-load', () => setTimeout(() => player && !player.isDestroyed() && player.reload(), 3000));
   let hang = null;
@@ -116,8 +123,37 @@ setInterval(() => {
 // La 5 secunde: dacă altă fereastră (ex. ScreenCloud) a acoperit panoul, dacă fereastra a fost ascunsă,
 // minimizată sau mutată, o readucem deasupra, pe tot ecranul de afară.
 let identUntil = 0, lastFix = 0, lastPlace = 0;
+// ---------- ECRANUL DE AFARĂ PIERDUT (HDMI) ----------
+// Windows mai „pierde” uneori al doilea ecran. Atunci NU punem imaginea panoului peste aplicația de pe tabletă;
+// o ascundem, încercăm la 2 minute să readucem ecranul („extinde ecranele”) și o punem la loc singuri când revine.
+let panelLost = false, lastExtend = 0;
+function panelPresent() {
+  const list = displays();
+  if (list.length > 1) return true;
+  return !server.settings().display;                       // instalare nouă, un singur ecran: lucrăm pe el
+}
+function checkPanel() {
+  const ok = panelPresent();
+  awake.panel = ok;
+  if (!ok && !panelLost) {
+    panelLost = true; log('ecranul de afară nu mai e detectat (HDMI)');
+    try { server.addEvent('Ecranul de afară nu mai e detectat (HDMI). Am ascuns imaginea de pe tabletă și încerc să-l readuc.'); server.notify(); } catch {}
+    try { player && !player.isDestroyed() && player.hide(); } catch {}
+  }
+  if (!ok && process.platform === 'win32' && Date.now() - lastExtend > 120000) {
+    lastExtend = Date.now();
+    try { spawn('DisplaySwitch.exe', ['/extend'], { windowsHide: true, detached: true, stdio: 'ignore' }).unref(); } catch {}
+  }
+  if (ok && panelLost) {
+    panelLost = false; log('ecranul de afară a revenit');
+    try { server.addEvent('Ecranul de afară a revenit: imaginea e din nou pe panou'); server.notify(); } catch {}
+    try { if (player && !player.isDestroyed()) { player.showInactive(); placePlayer(); } } catch {}
+  }
+  return ok;
+}
 setInterval(() => {
   if (!player || player.isDestroyed() || restarting || Date.now() < identUntil) return;
+  if (!checkPanel()) return;                                // fără panou: nu acoperim tableta
   let fixed = '';
   try {
     if (player.isMinimized()) { player.restore(); fixed = 'era minimizat'; }
@@ -293,7 +329,21 @@ function keepAwake() {
 }
 global.panouAwake = awake;
 
-app.on('second-instance', openControl);
+app.on('second-instance', (_e, argv) => { if (!argv.includes('--paznic')) openControl(); });   // pornirile paznicului nu deschid nimic
+
+// ---------- AL DOILEA PAZNIC: sarcină programată Windows ----------
+// Pornește aplicația la logare și o verifică la fiecare 5 minute. Dacă tot ce e în aplicație cade
+// (inclusiv paznicul ei), Windows o pornește din nou. Nu cere drepturi de administrator.
+function installTask() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const tr = `"${process.execPath}" --paznic`;
+  const mk = (name, extra) => new Promise((res) => {
+    const p = spawn('schtasks', ['/Create', '/F', '/TN', name, '/TR', tr, ...extra], { windowsHide: true });
+    p.on('exit', (c) => res(c === 0)); p.on('error', () => res(false));
+  });
+  Promise.all([mk('Afisare Primaria Veche - paznic', ['/SC', 'MINUTE', '/MO', '5']), mk('Afisare Primaria Veche - la pornire', ['/SC', 'ONLOGON', '/DELAY', '0001:00'])])
+    .then(([a, b]) => { awake.task = a && b; log('sarcini programate Windows: ' + (a ? 'paznic ✓ ' : 'paznic ✗ ') + (b ? 'la pornire ✓' : 'la pornire ✗')); });
+}
 app.on('window-all-closed', () => { /* rămâne pornit în bara de sistem */ });
 app.on('before-quit', () => { quitting = true; });
 // numărăm căderile grafice; la 3 în 24 de ore trecem pe afișare fără accelerare grafică (de la următoarea pornire)
@@ -314,6 +364,7 @@ app.whenReady().then(() => {
   log(`pornit ${server.VERSION}${fs.existsSync(SAFE_GFX) ? ' (afișare fără accelerare grafică)' : ''}`);
   app.setLoginItemSettings({ openAtLogin: true });          // pornește singur cu Windows / macOS (și după o pană de curent)
   keepAwake();                                              // PC-ul și ecranele nu adorm niciodată
+  installTask();                                            // al doilea paznic, în Windows
   afterUpdateCheck();
   server.start(() => {
     openPlayer(); openControl();
@@ -339,7 +390,7 @@ app.whenReady().then(() => {
     buildTray(); setInterval(buildTray, 3000);
     tray.on('click', openControl);
   });
-  screen.on('display-added', placePlayer);
-  screen.on('display-removed', placePlayer);
-  screen.on('display-metrics-changed', placePlayer);
+  screen.on('display-added', () => { checkPanel(); placePlayer(); });
+  screen.on('display-removed', () => { if (checkPanel()) placePlayer(); });
+  screen.on('display-metrics-changed', () => { if (checkPanel()) placePlayer(); });
 });
