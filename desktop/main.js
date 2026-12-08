@@ -35,7 +35,13 @@ if (!app.requestSingleInstanceLock()) {
 }
 // Placa video a căzut de mai multe ori → afișare fără accelerare grafică (mai sigur pe Intel UHD).
 const SAFE_GFX = path.join(app.getPath('userData'), 'grafica-sigura');
-if (fs.existsSync(SAFE_GFX)) app.disableHardwareAcceleration();
+// Pe Windows (MINIX cu Intel UHD) placa video a înghețat imaginea de mai multe ori: implicit afișăm fără
+// accelerare grafică. Dacă cineva vrea neapărat accelerarea, creează fișierul „grafica-accelerata” în folderul datelor.
+const FAST_GFX = path.join(app.getPath('userData'), 'grafica-accelerata');
+if (fs.existsSync(SAFE_GFX) || (process.platform === 'win32' && !fs.existsSync(FAST_GFX))) app.disableHardwareAcceleration();
+// ferestrele noastre desenează mereu, chiar dacă Windows crede că sunt acoperite (altfel imaginea se poate opri)
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');   // video cu sunet fără click
 process.env.PANOU_DATA = app.getPath('userData');                                // playlist + fișiere încărcate
 
@@ -117,6 +123,13 @@ setInterval(() => {
   if (age > 120000 || reloads >= 2) { reloads = 0; return restartPlayer('fără semn de viață ' + Math.round(age / 1000) + ' s'); }
   if (age > 45000) { reloads++; log('reîncarc ecranul (fără semn de viață)'); player.reload(); }
   else reloads = 0;
+  // imagine înghețată: semnele de viață vin, dar ecranul nu mai desenează cadre (placa video blocată)
+  const fa = server.frameAge ? server.frameAge() : null;
+  if (fa != null && fa > 60000 && age < 30000 && player.isVisible() && !panelLost) {
+    log('imagine înghețată de ' + Math.round(fa / 1000) + ' s: repornesc ecranul');
+    try { server.addEvent('Imaginea de pe panou înghețase: am repornit ecranul'); } catch {}
+    gfxCrash('imagine înghețată'); restartPlayer('imagine înghețată');
+  }
 }, 15000);
 
 // ---------- ECRANUL RĂMÂNE AL NOSTRU ----------
@@ -361,7 +374,7 @@ function gfxCrash(what) {
 app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU' && d.reason !== 'clean-exit') { log('procesul plăcii video s-a oprit: ' + d.reason); gfxCrash('GPU ' + d.reason); } });
 
 app.whenReady().then(() => {
-  log(`pornit ${server.VERSION}${fs.existsSync(SAFE_GFX) ? ' (afișare fără accelerare grafică)' : ''}`);
+  log(`pornit ${server.VERSION}${app.isHardwareAccelerationEnabled && !app.isHardwareAccelerationEnabled() ? ' (afișare fără accelerare grafică)' : ''}`);
   app.setLoginItemSettings({ openAtLogin: true });          // pornește singur cu Windows / macOS (și după o pană de curent)
   keepAwake();                                              // PC-ul și ecranele nu adorm niciodată
   installTask();                                            // al doilea paznic, în Windows

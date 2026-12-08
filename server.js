@@ -791,6 +791,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readJson(req, 4096);
       status.lastBeat = Date.now();
       if (b.mem) status.playerMem = num(b.mem, 0, 1e12, 0);
+      if (b.frames !== undefined) { const f = num(b.frames, 0, 1e15, 0); if (f !== status.frames) { status.frames = f; status.framesAt = Date.now(); } }
       if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); status.nowStarted = num(b.started, 0, 9e15, Date.now()); broadcast(); }
       else if (b.id !== undefined && b.id !== status.nowId) { status.nowId = str(b.id, 40); status.now = str(b.text, 200); broadcast(); }
       return reply(res, 200, { ok: true });
@@ -1081,5 +1082,5 @@ function start(cb) {
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
 }
-module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
+module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), frameAge: () => (status.framesAt ? Date.now() - status.framesAt : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();

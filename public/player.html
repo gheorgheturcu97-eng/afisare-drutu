@@ -248,11 +248,13 @@ setInterval(() => { document.getElementById('clock').textContent = new Date().to
 // ---------- conexiune ----------
 const msg = document.getElementById('msg');
 const es = new EventSource('/api/events?role=player');
+// numărăm cadrele desenate: dacă se opresc (placa video înghețată), aplicația repornește ecranul
+let frames = 0; (function tick() { frames++; requestAnimationFrame(tick); })();
 // semn de viață pentru paza aplicației (dacă ecranul se blochează, aplicația îl repornește)
 setInterval(() => {
   const it = cur && cur.mode !== 'dark' ? cur.item : null;
   fetch('/api/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' },
-    body: JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mem: performance.memory?.usedJSHeapSize || 0 }) }).catch(() => {});
+    body: JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mem: performance.memory?.usedJSHeapSize || 0, frames }) }).catch(() => {});
 }, 10000);
 // preîncărcare: următoarea poză din listă e deja în memorie când îi vine rândul
 const preloaded = new Map();

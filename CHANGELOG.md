@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.2
+**Imaginea nu mai îngheață**
+- Pe Windows, afișarea merge implicit **fără accelerare grafică**: placa video Intel a înghețat imaginea de mai multe ori (panou blocat, fereastra de pe tabletă goală). Fără ea, desenarea o face procesorul, care e stabil.
+- **Detectare imagine înghețată:** ecranul panoului numără cadrele desenate; dacă se opresc un minut, deși aplicația merge, ecranul e repornit singur.
+- Ferestrele aplicației desenează mereu, chiar dacă Windows le crede acoperite.
+
 ## 1.5.1
 - **Adresa simplă de acasă: `http://100.102.215.95`** (fără `:8080`, fără `https`). Trece prin Tailscale însuși, deci nu mai depinde de firewall-ul Windows (care bloca portul 8080 după actualizări) și nici de certificatul HTTPS. Merge de pe orice dispozitiv din contul Tailscale al Primăriei. Aplicația o pornește și o verifică singură la 2 minute.
 - Adresa apare pe ecranul tabletă, sub codul QR.
