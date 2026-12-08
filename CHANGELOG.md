@@ -1,5 +1,8 @@
 # Ce e nou
 
+## 1.5.3
+- Adresa simplă de acasă afișată corect: **http://tv.<rețeaua>.ts.net** (cu numele PC-ului; cu numărul IP, Tailscale răspunde „404 page not found”).
+
 ## 1.5.2
 **Imaginea nu mai îngheață**
 - Pe Windows, afișarea merge implicit **fără accelerare grafică**: placa video Intel a înghețat imaginea de mai multe ori (panou blocat, fereastra de pe tabletă goală). Fără ea, desenarea o face procesorul, care e stabil.

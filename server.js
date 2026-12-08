@@ -461,12 +461,13 @@ async function remoteGuard() {
     //    Merge prin Tailscale însuși (pe care Windows îl lasă mereu), deci nu depinde de firewall-ul Windows
     //    și nici de certificatul HTTPS. E vizibilă doar din contul Tailscale al Primăriei.
     if (st0.running) {
-      const ip4 = (st0.ips || []).find((x) => x.includes('.'));
-      if (ip4 && remoteHealth.simpleUrl !== 'http://' + ip4) { remoteHealth.simpleUrl = 'http://' + ip4; try { broadcast(); } catch {} }
+      // Tailscale răspunde doar pe numele PC-ului (cu numărul IP dă „404 page not found”)
+      const simple = st0.dnsName ? 'http://' + st0.dnsName : '';
+      if (simple && remoteHealth.simpleUrl !== simple) { remoteHealth.simpleUrl = simple; try { broadcast(); } catch {} }
       const ss = await tsRun(['serve', 'status', '--json'], 15000);
       if (!/:80"|"80"/.test(ss.out || '')) {
         const r = await tsRun(['serve', '--bg', '--http=80', String(PORT)], 30000);
-        if (r.code === 0) addEvent('Am pornit adresa simplă de acasă: http://' + ((st0.ips || []).find((x) => x.includes('.')) || st0.dnsName || 'adresa-tailscale'));
+        if (r.code === 0) addEvent('Am pornit adresa simplă de acasă: http://' + (st0.dnsName || 'numele-pc-ului'));
       }
     }
     if (!db.remote.mode) {   // prima pornire după 1.2: preluăm ce era deja pornit în Tailscale
