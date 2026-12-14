@@ -182,7 +182,11 @@ label.l{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
       <button class="sw" id="swRotate" role="switch" aria-label="Rotire automată"></button>
     </div>
     <div class="gr">
-      <span class="grow"><span class="lbl" style="display:block">Umple tot panoul</span><span class="small">Fără benzi negre pe margini (se taie puțin din poze/clipuri)</span></span>
+      <span class="grow"><span class="lbl" style="display:block">Panou pătrat</span><span class="small">Pornește dacă panoul e pătrat (ex. 3 × 3 m): proporții corecte, nimic strivit</span></span>
+      <button class="sw" id="swSquare" role="switch" aria-label="Panou pătrat"></button>
+    </div>
+    <div class="gr">
+      <span class="grow"><span class="lbl" style="display:block">Umple tot panoul</span><span class="small">Oprit: marginile goale au fundal estompat, nimic nu se taie. Pornit: imaginea acoperă tot, se taie din margini.</span></span>
       <button class="sw" id="swFill" role="switch" aria-label="Umple tot panoul"></button>
     </div>
     <div class="gr">
@@ -383,6 +387,7 @@ function renderHome() {
   // setări rapide
   $('#swRotate').classList.toggle('on', st.rotate !== false); $('#swRotate').setAttribute('aria-checked', st.rotate !== false);
   $('#swFill').classList.toggle('on', !!st.fill); $('#swFill').setAttribute('aria-checked', !!st.fill);
+  $('#swSquare').classList.toggle('on', st.panelShape === 'square'); $('#swSquare').setAttribute('aria-checked', st.panelShape === 'square');
   $('#rotNote').textContent = st.rotate !== false ? 'Pui conținut, panoul îl rotește singur' : 'Panoul rămâne pe slide-ul curent';
   $('#imgSec').textContent = st.imageSeconds + ' s';
   if (document.activeElement !== $('#briHome')) $('#briHome').value = st.brightness;
@@ -419,6 +424,7 @@ function renderHome() {
 $('#dayStrip').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { selDay = +b.dataset.d; renderHome(); } };
 $('#swRotate').onclick = () => settings({ rotate: S.settings.rotate === false });
 $('#swFill').onclick = () => settings({ fill: !S.settings.fill });
+$('#swSquare').onclick = () => settings({ panelShape: S.settings.panelShape === 'square' ? 'wide' : 'square' });
 $('#bMinus').onclick = () => { const v = S.settings.imageSeconds; settings({ imageSeconds: Math.max(2, v - (v > 30 ? 10 : 1)) }); };
 $('#bPlus').onclick = () => { const v = S.settings.imageSeconds; settings({ imageSeconds: Math.min(3600, v + (v >= 30 ? 10 : 1)) }); };
 let briT; $('#briHome').oninput = e => { $('#briVal').textContent = e.target.value + '%'; clearTimeout(briT); briT = setTimeout(() => settings({ brightness: +e.target.value }), 250); };

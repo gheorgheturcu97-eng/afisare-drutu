@@ -12,6 +12,10 @@
   .layer.on{opacity:1}
   .layer img,.layer video,.layer canvas{width:100%;height:100%;object-fit:contain;display:block;background:#000}
   body.fill .layer img,body.fill .layer video,body.fill .layer canvas{object-fit:cover}   /* „Umple tot panoul”: fără benzi negre */
+  /* fundal estompat automat: în locul benzilor negre, aceeași imagine mărită și estompată (nimic nu se taie) */
+  .layer canvas.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(28px) brightness(.55) saturate(1.2);transform:scale(1.2);background:#000}
+  .layer .fg{position:absolute;inset:0;background:transparent}
+  body.fill .layer canvas.bg{display:none}
   .layer iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
   .text{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4% 6%;box-sizing:border-box;line-height:1.08;word-break:normal;overflow-wrap:normal}
   .text .big{font-weight:800;white-space:pre-wrap}
@@ -64,6 +68,12 @@ function loadPdfJs() {
   return pdfLib;
 }
 
+// fundal estompat: o copie minusculă (48×48) a imaginii, mărită și estompată prin CSS — aproape nu consumă nimic
+function blurBg(layer) {
+  const c = document.createElement('canvas'); c.className = 'bg'; c.width = 48; c.height = 48; layer.appendChild(c);
+  const ctx = c.getContext('2d');
+  return { draw(src) { try { if (!document.body.classList.contains('fill')) ctx.drawImage(src, 0, 0, 48, 48); } catch {} } };
+}
 function fitText(box) {
   let lo = 6, hi = 600;
   while (hi - lo > 1) {
@@ -114,6 +124,7 @@ function play(item, mode, onDone, offset = 0) {
     }
   } else if (item.type === 'image') {
     const img = new Image(); img.src = item.url; img.onerror = () => setTimeout(finish, 500);
+    const bg = blurBg(layer); img.className = 'fg'; img.onload = () => bg.draw(img);
     layer.appendChild(img); timers.push(setTimeout(finish, left(still)));
   } else if (item.type === 'video') {
     const v = document.createElement('video');
@@ -122,6 +133,8 @@ function play(item, mode, onDone, offset = 0) {
     if (offset > 1000) v.addEventListener('loadedmetadata', () => { if (isFinite(v.duration) && v.duration > 0) v.currentTime = (offset / 1000) % v.duration; }, { once: true });
     v.onerror = () => setTimeout(finish, 500);
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    const bg = blurBg(layer); v.className = 'fg';
+    timers.push(setInterval(() => { if (v.readyState >= 2) bg.draw(v); }, 700));   // fundalul urmărește clipul (ieftin: 48×48 px)
     layer.appendChild(v);
   } else if (item.type === 'pdf') {
     const cv = document.createElement('canvas'); layer.appendChild(cv);
@@ -241,8 +254,15 @@ let tickerText = null;
 function applyOverlays() {
   const st = state.settings, a = st.area || {};
   document.body.classList.toggle('fill', !!st.fill);
-  if (a.w > 0 && a.h > 0) Object.assign(stage.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px', right: 'auto', bottom: 'auto' });
-  else Object.assign(stage.style, { left: 0, top: 0, width: '100%', height: '100%' });
+  // zona din imaginea HDMI în care desenăm (toată imaginea, sau zona setată pentru panoul LED)
+  const W = a.w > 0 && a.h > 0 ? a.w : innerWidth, H = a.w > 0 && a.h > 0 ? a.h : innerHeight;
+  const X = a.w > 0 && a.h > 0 ? a.x : 0, Y = a.w > 0 && a.h > 0 ? a.y : 0;
+  // Panou pătrat: controllerul NovaStar întinde imaginea lată (16:9) pe panoul pătrat și totul ar ieși strivit.
+  // Desenăm conținutul pentru un pătrat (H × H) și îl lățim noi; după întinderea controllerului iese cu proporțiile corecte.
+  const ratio = st.panelShape === 'square' ? 1 : 0;
+  const vw = ratio ? Math.round(H * ratio) : W;
+  Object.assign(stage.style, { left: X + 'px', top: Y + 'px', width: vw + 'px', height: H + 'px', right: 'auto', bottom: 'auto',
+    transformOrigin: '0 0', transform: ratio ? `scaleX(${W / vw})` : 'none' });
   stage.style.setProperty('--h', stage.clientHeight + 'px'); stage.style.setProperty('--w', stage.clientWidth + 'px');
   applyBrightness();
   const tk = document.getElementById('ticker'), span = tk.querySelector('span');

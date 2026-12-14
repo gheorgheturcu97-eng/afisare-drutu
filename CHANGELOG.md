@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.8
+**Imaginea arată bine pe orice panou, automat**
+- **Fără benzi negre, fără să taie nimic:** când o poză sau un clip nu umple ecranul (ex. filmat vertical), marginile goale primesc automat aceeași imagine, mărită și estompată. Imaginea principală rămâne întreagă.
+- **Panou pătrat** (comutator nou, pe ecranul principal): pentru panouri pătrate (ex. 3 × 3 m) aplicația desenează conținutul pentru un pătrat, iar după ce controllerul NovaStar întinde imaginea pe panou, totul iese cu proporțiile corecte (nu mai e strivit).
+- „Umple tot panoul” rămâne ca opțiune pentru cine vrea imaginea pe tot ecranul (taie din margini).
+
 ## 1.5.7
 - **Umple tot panoul**: comutator nou pe ecranul principal (sub „Rotire automată”). Pornit, pozele și clipurile acoperă tot ecranul, fără benzi negre pe laterale (se taie puțin din margini). Util pentru panoul pătrat de 3 × 3 m și pentru clipurile filmate vertical. Îl poate schimba și operatorul.
 
