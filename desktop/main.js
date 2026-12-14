@@ -18,6 +18,8 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Afișare Druțu'));
 const FROM_TASK = process.argv.includes('--paznic');
 if (FROM_TASK) {
   try { const st = fs.statSync(path.join(app.getPath('userData'), 'oprit-intentionat')); if (Date.now() - st.mtimeMs < 3600e3) { app.quit(); process.exit(0); } } catch {}
+  // o actualizare se instalează chiar acum: nu pornim peste instalator (ar strica instalarea)
+  try { const st = fs.statSync(path.join(app.getPath('userData'), 'se-actualizeaza')); if (Date.now() - st.mtimeMs < 180000) { app.quit(); process.exit(0); } } catch {}
 }
 if (!app.requestSingleInstanceLock()) {
   // o copie rulează deja: o întrebăm de 4 ori (cât timp poate abia porni) înainte s-o declarăm înghețată
@@ -276,6 +278,7 @@ function installUpdate(how) {
   if (!updater || upd.state !== 'ready') return false;
   log('instalez actualizarea ' + upd.version + ' (' + how + ')');
   backupData('v' + upd.version);
+  try { fs.writeFileSync(path.join(app.getPath('userData'), 'se-actualizeaza'), upd.version); } catch {}   // paznicul din Windows așteaptă
   quitting = true;
   stopWatchdog(true);
   setImmediate(() => updater.quitAndInstall(true, true));   // instalare silențioasă + repornire
@@ -386,6 +389,7 @@ function gfxCrash(what) {
 app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU' && d.reason !== 'clean-exit') { log('procesul plăcii video s-a oprit: ' + d.reason); gfxCrash('GPU ' + d.reason); } });
 
 app.whenReady().then(() => {
+  try { fs.rmSync(path.join(app.getPath('userData'), 'se-actualizeaza'), { force: true }); } catch {}
   log(`pornit ${server.VERSION}${app.isHardwareAccelerationEnabled && !app.isHardwareAccelerationEnabled() ? ' (afișare fără accelerare grafică)' : ''}`);
   app.setLoginItemSettings({ openAtLogin: true });          // pornește singur cu Windows / macOS (și după o pană de curent)
   keepAwake();                                              // PC-ul și ecranele nu adorm niciodată

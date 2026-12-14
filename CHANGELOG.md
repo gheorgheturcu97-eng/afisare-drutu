@@ -1,5 +1,14 @@
 # Ce e nou
 
+## 1.5.6
+**Verificare completă a conectării și a controlului de la distanță**
+- **Modificările nu se mai pierd între dispozitive.** Lista e salvată cu un număr de versiune: dacă tableta (sau alt telefon) are o listă depășită, salvarea ei nu mai suprascrie ce ai pus tu; primește lista actuală și un mesaj.
+- **Înainte/Înapoi ajung mereu**, chiar dacă panoul tocmai se reconecta, și se execută o singură dată.
+- **Nimeni de pe internet nu vă mai poate bloca accesul.** Blocarea generală după multe parole greșite se aplică doar linkului public; telefoanele din contul Tailscale al Primăriei nu mai pot fi ținute afară de un robot.
+- **Pe tabletă**, codul QR duce acum la adresa care merge sigur (http://tv…ts.net, cu Tailscale pornit); linkul public apare doar ca rezervă.
+- Dacă administratorul a oprit accesul de oriunde, aplicația nu-l mai repornește singură.
+- **Actualizările nu mai pot fi stricate** de paznicul din Windows care pornea aplicația în timpul instalării.
+
 ## 1.5.5
 - Jos în Setări apare pentru oricine (și pentru operator) **versiunea instalată** pe PC-ul panoului și cu ce rol ești conectat.
 

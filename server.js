@@ -79,6 +79,7 @@ if (process.env.PANOU_PIN) db.auth = { ...db.auth, admin: hashPass(String(proces
 delete db.pin;
 db.settings = cleanSettings(db.settings || {});
 db.items = (db.items || []).map(cleanItem).filter(Boolean);
+db.itemsRev = Number(db.itemsRev) || 1;   // versiunea listei: o salvare făcută pe o listă depășită e refuzată (nu mai suprascrie ce a pus altcineva)
 db.remote = db.remote && typeof db.remote === 'object' ? db.remote : { mode: null, url: '' };   // accesul de oriunde dorit (pornit din aplicație)
 db.outages = Array.isArray(db.outages) ? db.outages.slice(-15) : [];
 db.events = Array.isArray(db.events) ? db.events.slice(-20) : [];      // ce a reparat aplicația singură   // istoricul opririlor: PC oprit, adormit, fără internet
@@ -174,7 +175,7 @@ const remoteHealth = { ok: false, issue: '', url: '', enableUrl: '', loginUrl: '
 function publicState(_sess) {
   const s = db.secrets;
   return {
-    settings: db.settings, items: db.items, live: db.live, black: !!db.black, status: { ...status },
+    settings: db.settings, items: db.items, itemsRev: db.itemsRev, live: db.live, black: !!db.black, status: { ...status },
     integrations: {
       youtube: { configured: !!(s.youtube?.clientId && s.youtube?.clientSecret), connected: !!s.youtube?.refresh, channel: s.youtube?.channel || '' },
       canva: { configured: !!(s.canva?.clientId && s.canva?.clientSecret), connected: !!s.canva?.refresh },
@@ -191,7 +192,7 @@ function publicState(_sess) {
 const clients = new Set();
 function send(ev, data, onlyPlayers) {
   const msg = `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const c of clients) if (!onlyPlayers || c.player) c.res.write(msg);
+  for (const c of clients) if (!onlyPlayers || c.player) { try { c.res.write(msg); } catch {} }
 }
 function broadcast() { send('state', publicState()); }
 // „ping” la 20 s pe legătura în timp real: ecranul panoului și tableta își dau seama dacă legătura a murit în tăcere
@@ -205,6 +206,8 @@ const fails = new Map();            // încercări greșite pe adresă
 let remoteFails = { n: 0, since: Date.now(), until: 0 };   // limită globală pentru accesul prin internet
 const TS_HEADERS = ['x-forwarded-for', 'forwarded', 'tailscale-user-login', 'tailscale-funnel-request', 'x-forwarded-proto'];
 function isProxied(req) { return TS_HEADERS.some((h) => req.headers[h] != null); }
+// venit din internetul deschis (linkul public / Funnel), nu de pe un dispozitiv din contul Tailscale al Primăriei
+function isFunnel(req) { return req.headers['tailscale-funnel-request'] != null; }
 function isLoopback(req) { const a = req.socket.remoteAddress || ''; return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'; }
 function isLocal(req) {   // cerere chiar de pe PC-ul panoului (nu prin Tailscale/alt proxy)
   return isLoopback(req) && !isProxied(req) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
@@ -223,14 +226,16 @@ function hostAllowed(req) {   // protecție DNS-rebinding: acceptăm doar nume c
 function lockedFor(req) {
   const f = fails.get(ipOf(req));
   if (f && f.until > Date.now()) return f.until;
-  if (!isLocal(req) && remoteFails.until > Date.now()) return remoteFails.until;
+  // blocarea generală (după multe încercări greșite) se aplică doar linkului public: un robot de pe internet
+  // nu mai poate ține afară telefoanele din contul Tailscale al Primăriei
+  if (isFunnel(req) && remoteFails.until > Date.now()) return remoteFails.until;
   return 0;
 }
 function noteFail(req) {
   const ip = ipOf(req), f = fails.get(ip) || { n: 0, until: 0 };
   if (++f.n >= 8) { f.until = Date.now() + 10 * 60000; f.n = 0; }
   fails.set(ip, f);
-  if (!isLocal(req)) {
+  if (isFunnel(req)) {
     if (Date.now() - remoteFails.since > 15 * 60000) remoteFails = { n: 0, since: Date.now(), until: 0 };
     if (++remoteFails.n >= 30) remoteFails.until = Date.now() + 15 * 60000;
   }
@@ -461,7 +466,7 @@ async function remoteGuard() {
     // 3) adresa simplă, fără certificat și fără firewall: http://<adresa Tailscale a PC-ului> (port 80)
     //    Merge prin Tailscale însuși (pe care Windows îl lasă mereu), deci nu depinde de firewall-ul Windows
     //    și nici de certificatul HTTPS. E vizibilă doar din contul Tailscale al Primăriei.
-    if (st0.running) {
+    if (st0.running && db.remote.mode !== 'off') {            // dacă administratorul a oprit accesul de oriunde, nu-l pornim
       // Tailscale răspunde doar pe numele PC-ului (cu numărul IP dă „404 page not found”)
       const simple = st0.dnsName ? 'http://' + st0.dnsName : '';
       if (simple && remoteHealth.simpleUrl !== simple) { remoteHealth.simpleUrl = simple; try { broadcast(); } catch {} }
@@ -870,9 +875,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/items' && req.method === 'PUT') {
         const b = await readJson(req);
         if (!Array.isArray(b.items)) return reply(res, 400, { error: 'items lipsă' });
+        // lista s-a schimbat între timp de pe alt dispozitiv: nu o suprascriem cu o copie veche
+        if (b.baseRev != null && Number(b.baseRev) !== db.itemsRev) return reply(res, 409, { error: 'Lista fusese schimbată între timp de pe alt dispozitiv', conflict: true, items: db.items, itemsRev: db.itemsRev });
         db.items = b.items.slice(0, 2000).map(cleanItem).filter(Boolean);
+        db.itemsRev++;
         save(); broadcast();
-        return reply(res, 200, { ok: true });
+        return reply(res, 200, { ok: true, itemsRev: db.itemsRev });
       }
       if (p === '/api/settings' && req.method === 'PUT') {
         if (!admin) { const b0 = await readJson(req, 65536); for (const k of Object.keys(b0)) if (!OPERATOR_SETTINGS.has(k)) return needAdmin(); req._body = b0; }
@@ -892,6 +900,8 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/control' && req.method === 'POST') {   // următorul / înapoi / negru
         const b = await readJson(req, 4096);
         if (['next', 'prev', 'black', 'show'].includes(b.cmd)) send('control', { cmd: b.cmd }, true);
+        // Înainte/Înapoi trec și prin stare (numerotate): dacă semnalul s-a pierdut cât panoul se reconecta, comanda ajunge totuși
+        if (b.cmd === 'next' || b.cmd === 'prev') { status.nav = { n: (status.nav?.n || 0) + 1, cmd: b.cmd, at: Date.now() }; broadcast(); }
         if (b.cmd === 'black' || b.cmd === 'show') { db.black = b.cmd === 'black'; save(); broadcast(); }
         return reply(res, 200, { ok: true });
       }
@@ -950,7 +960,7 @@ const server = http.createServer(async (req, res) => {
         const r = d.updateAction(String(b.action || ''));
         return reply(res, r.ok ? 200 : 400, r.ok ? { ok: true } : { error: b.action === 'install' ? 'Nu există încă o actualizare descărcată.' : 'Nu se poate verifica acum.' });
       }
-      if (p === '/api/remote' && req.method === 'GET') return reply(res, 200, { ...(await remoteStatus()), auto: db.remote.mode || null, health: { ...remoteHealth } });
+      if (p === '/api/remote' && req.method === 'GET') return reply(res, 200, { ...(await remoteStatus()), simpleUrl: remoteHealth.simpleUrl || '', qrSimple: remoteHealth.simpleUrl ? await require('qrcode').toString(remoteHealth.simpleUrl, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } }).catch(() => '') : '', auto: db.remote.mode || null, health: { ...remoteHealth } });
       if (p === '/api/remote' && req.method === 'POST') {
         const b = await readJson(req, 4096);
         if (b.mode === 'install') return reply(res, 200, await tsInstall(isLocal(req)));
@@ -1047,7 +1057,7 @@ const server = http.createServer(async (req, res) => {
         const format = its[0].canva.format;
         const urls = await canvaExport(designId, format);
         for (const it of its) { const u = urls[(it.canva.page || 1) - 1]; if (u) it.url = u; }
-        save(); broadcast();
+        db.itemsRev++; save(); broadcast();
         return reply(res, 200, { ok: true, updated: its.length });
       }
       return reply(res, 404, { error: 'necunoscut' });

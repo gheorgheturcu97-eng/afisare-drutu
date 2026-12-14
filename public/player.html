@@ -198,8 +198,18 @@ function startLive(live) {
 function dark(title) { if (cur?.mode === 'dark') return; play({ type: 'text', title, text: '', bg: '#000000', duration: 86400 }, 'dark', () => {}); }
 
 // ---------- reacție la schimbări ----------
+// Înainte/Înapoi numerotate: fiecare comandă se execută o singură dată, chiar dacă vine și ca semnal și prin stare
+let lastNav = null;
+function handleNav(nav) {
+  if (!nav || !nav.n) return;
+  if (lastNav === null) { lastNav = nav.n; return; }        // la pornire nu repetăm comenzi vechi
+  if (nav.n <= lastNav) return; lastNav = nav.n;
+  if (Date.now() - nav.at > 30000) return;                  // prea veche
+  if (nav.cmd === 'next') next(1); else if (nav.cmd === 'prev') next(-1);
+}
 function onState(s) {
   state = s; applyOverlays();
+  if (lastNav === null) lastNav = s.status?.nav?.n || 0; else if (s.status?.nav) handleNav(s.status.nav);
   if (s.black || !P.panelOpen(s.settings, new Date())) return dark('');
   if (s.live && s.live.liveId !== playedLive) return startLive(s.live);
   if (!s.live && cur?.mode === 'live') return next();
@@ -276,8 +286,7 @@ function connect(why) {
   es.addEventListener('ping', () => { lastEvt = Date.now(); });
   es.addEventListener('control', e => {
     lastEvt = Date.now();
-    const { cmd } = JSON.parse(e.data);
-    if (cmd === 'next') next(1); else if (cmd === 'prev') next(-1);
+    // comanda vine și prin stare (numerotată); aici doar semnalul rapid — execuția o face handleNav, o singură dată
   });
   es.addEventListener('identify', () => { const el = document.getElementById('ident'); el.style.display = 'flex'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 5000); });
   es.onerror = () => { msg.textContent = 'Se reconectează…'; };

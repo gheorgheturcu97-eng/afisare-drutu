@@ -223,7 +223,7 @@ const ZILE = ['Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă', 'Dumi
 
 let TOKEN = localStorage.getItem('panou.token') || '';
 let ROLE = localStorage.getItem('panou.role') || 'admin';
-let S = null, items = [], saving = 0, undoStack = [];
+let S = null, items = [], saving = 0, undoStack = [], itemsRev = null;   // itemsRev = versiunea listei pe care se bazează modificările noastre
 let selDay = P.dayIdx(new Date());
 const isAdmin = () => ROLE === 'admin';
 const ON_PC = ['localhost', '127.0.0.1'].includes(location.hostname);   // fereastra de pe ecranul tabletă (PC-ul panoului)
@@ -233,7 +233,7 @@ async function api(method, url, body, raw) {
   const r = await fetch(url, { method, headers: raw ? { 'X-Token': TOKEN, ...raw.headers } : { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: raw ? raw.body : body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { logout(true); throw new Error('Sesiunea a expirat — intră din nou'); }
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; e.data = j; throw e; }
   return j;
 }
 async function login(pin) {
@@ -263,7 +263,7 @@ function connectLive() {
   es.addEventListener('state', e => {
     lastEvt = Date.now();
     S = JSON.parse(e.data);
-    if (!saving) items = S.items;
+    if (!saving) { items = S.items; itemsRev = S.itemsRev ?? itemsRev; }
     renderHome(); refreshOpenView();
   });
   es.onerror = async () => {
@@ -271,9 +271,9 @@ function connectLive() {
     try { const r = await fetch('/api/me', { headers: { 'X-Token': TOKEN } }); if (r.status === 401) logout(true); } catch {}
   };
 }
-setInterval(() => { if (TOKEN && es && (Date.now() - lastEvt > 60000 || es.readyState === 2)) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) items = S.items; renderHome(); refreshOpenView(); }).catch(() => {}); } }, 15000);
+setInterval(() => { if (TOKEN && es && (Date.now() - lastEvt > 60000 || es.readyState === 2)) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) { items = S.items; itemsRev = S.itemsRev ?? itemsRev; } renderHome(); refreshOpenView(); }).catch(() => {}); } }, 15000);
 // la revenirea din bara de jos (minimizat) sau din fundal: dacă a stat mult, reîmprospătăm imediat
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN && es && Date.now() - lastEvt > 25000) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) items = S.items; renderHome(); refreshOpenView(); }).catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN && es && Date.now() - lastEvt > 25000) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) { items = S.items; itemsRev = S.itemsRev ?? itemsRev; } renderHome(); refreshOpenView(); }).catch(() => {}); } });
 
 function start() {
   show('home');
@@ -302,7 +302,16 @@ function commit(next, label, undoable = true) {
   if (undoable) { undoStack.push(snapshot()); if (undoStack.length > 50) undoStack.shift(); }
   items = next; renderHome(); refreshOpenView();
   const body = { items: snapshot() }; saving++;
-  chain = chain.then(() => api('PUT', '/api/items', body)).catch(e => toast('Nu s-a salvat: ' + e.message)).finally(() => saving--);
+  chain = chain.then(() => api('PUT', '/api/items', { items: body.items, baseRev: itemsRev }))
+    .then(j => { if (j && j.itemsRev) itemsRev = j.itemsRev; })
+    .catch(e => {
+      if (e.status === 409 && e.data && Array.isArray(e.data.items)) {   // altcineva a schimbat lista: luăm lista lui, nu o suprascriem
+        items = e.data.items; itemsRev = e.data.itemsRev; undoStack = [];
+        renderHome(); refreshOpenView();
+        toast('Lista fusese schimbată de pe alt dispozitiv. Am adus-o la zi — refă ultima modificare.');
+      } else toast('Nu s-a salvat: ' + e.message);
+    })
+    .finally(() => saving--);
   if (label) toast(label, undoable);
 }
 function undo() { if (!undoStack.length) return; const prev = undoStack.pop(); commit(prev, 'Anulat', false); }
@@ -1115,14 +1124,19 @@ function renderRemote() {
   }
   row.onclick = () => { if (isAdmin()) { openSettings(); setTimeout(() => { const el = $('#rmBody'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 300); } else toast(r.ok && r.url ? 'De acasă: ' + r.url : (r.issue || 'Accesul de acasă îl pornește administratorul.')); };
   // pe ecranul tabletă: linkul și codul QR stau mereu la vedere
-  const show = ON_PC && isAdmin() && on && r.ok && r.url;
+  // pe ecranul tabletă: adresa care merge sigur (din contul Tailscale al Primăriei) cu cod QR, plus linkul public
+  const simple = S.simpleUrl || '';
+  const show = ON_PC && isAdmin() && on && r.ok && (simple || r.url);
   card.classList.toggle('hidden', !show);
   if (!show) return;
-  const key = r.mode + '|' + r.url;
-  const draw = () => { card.innerHTML = `${rcCache.qr ? `<div style="width:110px;flex:none;background:#fff;border-radius:10px;padding:6px">${rcCache.qr}</div>` : ''}<div class="grow" style="min-width:0"><div class="small">De acasă, ${r.mode === 'funnel' ? 'din orice browser' : 'de pe telefoanele cu Tailscale'} — scanează sau deschide:</div><b style="color:#fff;word-break:break-all;font-size:17px">${esc(r.url)}</b>${S.simpleUrl ? `<div class="small" style="margin-top:6px">Din contul Tailscale al Primăriei merge și: <b style="color:#fff">${esc(S.simpleUrl)}</b></div>` : ''}<div class="small" style="margin-top:4px">Intri cu parola de administrator sau cu PIN-ul de operator.</div></div>`; };
+  const key = r.mode + '|' + r.url + '|' + simple;
+  const draw = () => { card.innerHTML = `${rcCache.qr ? `<div style="width:110px;flex:none;background:#fff;border-radius:10px;padding:6px">${rcCache.qr}</div>` : ''}<div class="grow" style="min-width:0">`
+    + (simple ? `<div class="small">De acasă — pe telefon/laptop <b>pornește Tailscale</b> (contul Primăriei), apoi scanează sau deschide:</div><b style="color:#fff;word-break:break-all;font-size:17px">${esc(simple)}</b>` : '')
+    + (r.mode === 'funnel' && r.url ? `<div class="small" style="margin-top:6px">Fără Tailscale (link public): ${esc(r.url)}</div>` : (!simple && r.url ? `<b style="color:#fff;word-break:break-all;font-size:17px">${esc(r.url)}</b>` : ''))
+    + `<div class="small" style="margin-top:4px">Intri cu parola de administrator sau cu PIN-ul de operator.</div></div>`; };
   if (rcCache.key === key && rcCache.qr) return draw();
   rcCache = { key, at: Date.now(), qr: '' }; draw();
-  api('GET', '/api/remote').then(x => { if (rcCache.key === key) { rcCache.qr = x.qr || ''; draw(); } }).catch(() => {});
+  api('GET', '/api/remote').then(x => { if (rcCache.key === key) { rcCache.qr = x.qrSimple || x.qr || ''; draw(); } }).catch(() => {});
 }
 
 // ---------- Actualizări ----------
