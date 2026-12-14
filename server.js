@@ -17,7 +17,7 @@ const MAX_UPLOAD = 1024 * 1024 * 1024; // 1 GB
 const VERSION = (() => { try { return require('./package.json').version; } catch { return '?'; } })();
 // rute doar pentru administrator (operatorul poate doar conținut + control)
 const ADMIN_ONLY = new Set(['/api/password', '/api/operator-pin', '/api/info', '/api/accounts', '/api/ai-keys', '/api/remote', '/api/sessions', '/api/update', '/api/canva/edit-url']);
-const OPERATOR_SETTINGS = new Set(['imageSeconds', 'rotate', 'brightness', 'nightBrightness', 'ticker', 'tickerSpeed', 'showClock']);
+const OPERATOR_SETTINGS = new Set(['imageSeconds', 'rotate', 'fill', 'brightness', 'nightBrightness', 'ticker', 'tickerSpeed', 'showClock']);
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 // ---------- utilitare ----------
@@ -125,6 +125,7 @@ function cleanSettings(b) {
   return {
     imageSeconds: num(b.imageSeconds, 2, 3600, 10),
     rotate: b.rotate !== false,
+    fill: !!b.fill,                              // „Umple tot panoul”: pozele și clipurile acoperă tot ecranul (fără benzi negre)
     closeOthers: b.closeOthers !== false,       // închide singur alte programe de afișare (ScreenCloud) care acoperă panoul
     brightness: num(b.brightness, 5, 100, 100),
     nightBrightness: num(b.nightBrightness, 5, 100, 60),

@@ -1,5 +1,8 @@
 # Ce e nou
 
+## 1.5.7
+- **Umple tot panoul**: comutator nou pe ecranul principal (sub „Rotire automată”). Pornit, pozele și clipurile acoperă tot ecranul, fără benzi negre pe laterale (se taie puțin din margini). Util pentru panoul pătrat de 3 × 3 m și pentru clipurile filmate vertical. Îl poate schimba și operatorul.
+
 ## 1.5.6
 **Verificare completă a conectării și a controlului de la distanță**
 - **Modificările nu se mai pierd între dispozitive.** Lista e salvată cu un număr de versiune: dacă tableta (sau alt telefon) are o listă depășită, salvarea ei nu mai suprascrie ce ai pus tu; primește lista actuală și un mesaj.

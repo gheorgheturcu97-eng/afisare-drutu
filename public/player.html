@@ -11,6 +11,7 @@
   .layer{position:absolute;inset:0;opacity:0;transition:opacity .6s ease}
   .layer.on{opacity:1}
   .layer img,.layer video,.layer canvas{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+  body.fill .layer img,body.fill .layer video,body.fill .layer canvas{object-fit:cover}   /* „Umple tot panoul”: fără benzi negre */
   .layer iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
   .text{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4% 6%;box-sizing:border-box;line-height:1.08;word-break:normal;overflow-wrap:normal}
   .text .big{font-weight:800;white-space:pre-wrap}
@@ -239,6 +240,7 @@ function applyBrightness() {
 let tickerText = null;
 function applyOverlays() {
   const st = state.settings, a = st.area || {};
+  document.body.classList.toggle('fill', !!st.fill);
   if (a.w > 0 && a.h > 0) Object.assign(stage.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px', right: 'auto', bottom: 'auto' });
   else Object.assign(stage.style, { left: 0, top: 0, width: '100%', height: '100%' });
   stage.style.setProperty('--h', stage.clientHeight + 'px'); stage.style.setProperty('--w', stage.clientWidth + 'px');
