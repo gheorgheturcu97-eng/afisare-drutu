@@ -1,5 +1,8 @@
 # Ce e nou
 
+## 1.5.5
+- Jos în Setări apare pentru oricine (și pentru operator) **versiunea instalată** pe PC-ul panoului și cu ce rol ești conectat.
+
 ## 1.5.4
 **Tableta arată mereu adevărul, iar schimbările ajung pe panou**
 - **Legătura în timp real se repară singură.** După câteva ore, legătura dintre server și ecranul panoului se putea rupe în tăcere: panoul rula mai departe conținutul vechi, tableta arăta „Ecranul panoului nu e pornit”, iar ce se schimba de pe laptop/telefon nu mai ajungea afară. Acum serverul trimite un semnal la 20 s; dacă lipsește 60 s, legătura se reface (în ~15 s), iar ecranul panoului citește oricum starea la fiecare minut. Ca ultimă plasă, aplicația reîncarcă ecranul panoului dacă e deconectat 2 minute.
