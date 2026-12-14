@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.4
+**Tableta arată mereu adevărul, iar schimbările ajung pe panou**
+- **Legătura în timp real se repară singură.** După câteva ore, legătura dintre server și ecranul panoului se putea rupe în tăcere: panoul rula mai departe conținutul vechi, tableta arăta „Ecranul panoului nu e pornit”, iar ce se schimba de pe laptop/telefon nu mai ajungea afară. Acum serverul trimite un semnal la 20 s; dacă lipsește 60 s, legătura se reface (în ~15 s), iar ecranul panoului citește oricum starea la fiecare minut. Ca ultimă plasă, aplicația reîncarcă ecranul panoului dacă e deconectat 2 minute.
+- **Aceeași reparare și pentru tabletă și telefoane.** Inclusiv la revenirea din bara de jos (minimizat): fereastra nu mai „adoarme” și se reîmprospătează imediat.
+- **„Ecranul ales nu e conectat” fals:** când Windows renumerotează ecranele (după o repornire sau o reconectare HDMI), aplicația ține minte singură noul cod al panoului.
+
 ## 1.5.3
 - Adresa simplă de acasă afișată corect: **http://tv.<rețeaua>.ts.net** (cu numele PC-ului; cu numărul IP, Tailscale răspunde „404 page not found”).
 

@@ -67,6 +67,12 @@ function displays() {
 function targetDisplay() {
   const list = displays();
   const chosen = server.settings().display;
+  // Windows a renumerotat ecranele (după o repornire sau o reconectare HDMI): codul salvat nu mai există, dar
+  // sunt tot două ecrane → panoul e cel secundar. Îl ținem minte, ca tableta să nu mai arate un avertisment fals.
+  if (chosen && list.length === 2 && !list.some((d) => d.id === chosen)) {
+    const panel = list.find((d) => !d.primary);
+    if (panel && panel.id !== chosen) { try { server.setDisplay(panel.id); log('ecranul panoului a primit alt cod în Windows: l-am actualizat'); } catch {} }
+  }
   return list.find((d) => d.id === chosen)                  // ecranul ales în aplicație
     || list.find((d) => !d.primary)                         // altfel: ecranul secundar (de obicei HDMI spre panou)
     || list[0];
@@ -115,7 +121,7 @@ function restartPlayer(why) {
   setTimeout(() => { restarting = false; if (!player) openPlayer(); }, 1500);
 }
 // paza ecranului: playerul trimite „semn de viață” la 10 s
-let reloads = 0;
+let reloads = 0, noLiveSince = 0;
 setInterval(() => {
   if (!player || player.isDestroyed() || restarting) return;
   const age = server.beatAge();
@@ -123,6 +129,11 @@ setInterval(() => {
   if (age > 120000 || reloads >= 2) { reloads = 0; return restartPlayer('fără semn de viață ' + Math.round(age / 1000) + ' s'); }
   if (age > 45000) { reloads++; log('reîncarc ecranul (fără semn de viață)'); player.reload(); }
   else reloads = 0;
+  // legătura în timp real lipsește 2 minute, deși ecranul trimite semne de viață → îl reîncărcăm
+  if (age < 30000 && server.livePlayers && server.livePlayers() === 0) {
+    noLiveSince = noLiveSince || Date.now();
+    if (Date.now() - noLiveSince > 120000) { noLiveSince = 0; log('ecranul nu mai primea schimbările (legătură ruptă): îl reîncarc'); try { server.addEvent('Ecranul panoului nu mai primea schimbările: l-am reîncărcat'); } catch {} player.reload(); }
+  } else noLiveSince = 0;
   // imagine înghețată: semnele de viață vin, dar ecranul nu mai desenează cadre (placa video blocată)
   const fa = server.frameAge ? server.frameAge() : null;
   if (fa != null && fa > 60000 && age < 30000 && player.isVisible() && !panelLost) {
@@ -314,7 +325,8 @@ function openControl() {
   if (control) { control.show(); control.focus(); return; }
   const prim = screen.getPrimaryDisplay().workArea;
   control = new BrowserWindow({ width: Math.min(1100, prim.width), height: Math.min(860, prim.height), x: prim.x + 40, y: prim.y + 40,
-    title: 'Afișare Primăria Veche — Ecran tabletă', icon: ICON, backgroundColor: '#0b0c10', autoHideMenuBar: true });
+    title: 'Afișare Primăria Veche — Ecran tabletă', icon: ICON, backgroundColor: '#0b0c10', autoHideMenuBar: true,
+    webPreferences: { backgroundThrottling: false } });                     // nu „adoarme” când e minimizată
   control.loadURL(URL + '/app.html#t=' + encodeURIComponent(server.localAdminToken()));   // pe PC-ul panoului intră direct
   control.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });   // linkuri externe în browser
   control.on('closed', () => { control = null; });

@@ -247,14 +247,14 @@ setInterval(() => { document.getElementById('clock').textContent = new Date().to
 
 // ---------- conexiune ----------
 const msg = document.getElementById('msg');
-const es = new EventSource('/api/events?role=player');
 // numărăm cadrele desenate: dacă se opresc (placa video înghețată), aplicația repornește ecranul
 let frames = 0; (function tick() { frames++; requestAnimationFrame(tick); })();
 // semn de viață pentru paza aplicației (dacă ecranul se blochează, aplicația îl repornește)
 setInterval(() => {
   const it = cur && cur.mode !== 'dark' ? cur.item : null;
   fetch('/api/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' },
-    body: JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mem: performance.memory?.usedJSHeapSize || 0, frames }) }).catch(() => {});
+    body: JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mem: performance.memory?.usedJSHeapSize || 0, frames }) })
+    .then(r => r.json()).then(j => { if (j && j.live === false && ++notLive >= 2) { notLive = 0; connect('serverul nu vede legătura'); } else if (j && j.live) notLive = 0; }).catch(() => {});
 }, 10000);
 // preîncărcare: următoarea poză din listă e deja în memorie când îi vine rândul
 const preloaded = new Map();
@@ -263,13 +263,36 @@ setInterval(() => {
   const i = list.findIndex(x => x.id === lastId), nx = list[(i + 1) % list.length];
   if (nx && nx.type === 'image' && nx.url && !preloaded.has(nx.url)) { const im = new Image(); im.src = nx.url; preloaded.set(nx.url, im); if (preloaded.size > 20) preloaded.delete(preloaded.keys().next().value); }
 }, 3000);
-es.addEventListener('state', e => { msg.textContent = ''; onState(JSON.parse(e.data)); });
-es.addEventListener('control', e => {
-  const { cmd } = JSON.parse(e.data);
-  if (cmd === 'next') next(1); else if (cmd === 'prev') next(-1);
-});
-es.addEventListener('identify', () => { const el = document.getElementById('ident'); el.style.display = 'flex'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 5000); });
-es.onerror = () => { msg.textContent = 'Se reconectează…'; };
+// ---------- legătura în timp real, care se repară singură ----------
+// După ore întregi, legătura cu serverul se poate rupe în tăcere: panoul rula mai departe conținutul vechi,
+// iar tableta arăta „oprit” și nu mai ajungeau schimbările. Acum: dacă nu vine nimic 60 s (serverul trimite
+// „ping” la 20 s) sau serverul spune că nu ne vede, refacem legătura; după 3 încercări nereușite, reîncărcăm ecranul.
+let es = null, lastEvt = Date.now(), notLive = 0, reconnects = [];
+function connect(why) {
+  if (why) { reconnects = reconnects.filter(t => Date.now() - t < 300000); reconnects.push(Date.now()); if (reconnects.length > 3) return location.reload(); }
+  try { es && es.close(); } catch {}
+  es = new EventSource('/api/events?role=player'); lastEvt = Date.now();
+  es.addEventListener('state', e => { lastEvt = Date.now(); msg.textContent = ''; onState(JSON.parse(e.data)); });
+  es.addEventListener('ping', () => { lastEvt = Date.now(); });
+  es.addEventListener('control', e => {
+    lastEvt = Date.now();
+    const { cmd } = JSON.parse(e.data);
+    if (cmd === 'next') next(1); else if (cmd === 'prev') next(-1);
+  });
+  es.addEventListener('identify', () => { const el = document.getElementById('ident'); el.style.display = 'flex'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 5000); });
+  es.onerror = () => { msg.textContent = 'Se reconectează…'; };
+}
+connect();
+setInterval(() => { if (Date.now() - lastEvt > 60000 || (es && es.readyState === 2)) connect('fără semnal ' + Math.round((Date.now() - lastEvt) / 1000) + ' s'); }, 15000);
+// plasă de siguranță: la fiecare minut citim și direct starea; dacă s-a schimbat ceva ce n-a ajuns pe legătură, o aplicăm
+let lastStateJson = '';
+setInterval(() => {
+  fetch('/api/state').then(r => r.json()).then(st => {
+    const key = JSON.stringify([st.items, st.settings, st.black, st.live]);
+    if (lastStateJson && key !== lastStateJson && state && key !== JSON.stringify([state.items, state.settings, state.black, state.live])) onState(st);
+    lastStateJson = key;
+  }).catch(() => {});
+}, 60000);
 document.addEventListener('click', () => document.documentElement.requestFullscreen?.().catch(() => {}));
 </script>
 </body>

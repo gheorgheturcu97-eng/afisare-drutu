@@ -252,11 +252,16 @@ $('#loginForm').onsubmit = async e => { e.preventDefault(); try { await login($(
 function show(v) { $('#login').classList.toggle('hidden', v !== 'login'); $('#home').classList.toggle('hidden', v !== 'home'); $('#fab').classList.toggle('hidden', v !== 'home'); }
 
 let es = null;
-function start() {
-  show('home');
+// ---------- legătura în timp real, care se repară singură ----------
+// Fereastra de pe tabletă poate sta deschisă zile întregi sau poate fi minimizată; dacă legătura moare în tăcere,
+// arăta „panou oprit” deși panoul mergea. Acum: fără niciun semnal 60 s → refacem legătura și citim starea din nou.
+let lastEvt = Date.now();
+function connectLive() {
   if (es) es.close();
-  es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN));
+  es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN)); lastEvt = Date.now();
+  es.addEventListener('ping', () => { lastEvt = Date.now(); });
   es.addEventListener('state', e => {
+    lastEvt = Date.now();
     S = JSON.parse(e.data);
     if (!saving) items = S.items;
     renderHome(); refreshOpenView();
@@ -265,6 +270,14 @@ function start() {
     const b = $('#bTarget'); b.className = 'status press off'; b.innerHTML = '<span class="dot"></span><span class="grow">Fără legătură cu panoul… se reconectează</span>';
     try { const r = await fetch('/api/me', { headers: { 'X-Token': TOKEN } }); if (r.status === 401) logout(true); } catch {}
   };
+}
+setInterval(() => { if (TOKEN && es && (Date.now() - lastEvt > 60000 || es.readyState === 2)) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) items = S.items; renderHome(); refreshOpenView(); }).catch(() => {}); } }, 15000);
+// la revenirea din bara de jos (minimizat) sau din fundal: dacă a stat mult, reîmprospătăm imediat
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN && es && Date.now() - lastEvt > 25000) { connectLive(); api('GET', '/api/state').then(st => { S = st; if (!saving) items = S.items; renderHome(); refreshOpenView(); }).catch(() => {}); } });
+
+function start() {
+  show('home');
+  connectLive();
   api('GET', '/api/me').then(m => { ROLE = m.role; localStorage.setItem('panou.role', ROLE); document.body.classList.toggle('operator', ROLE !== 'admin'); if (m.initial && m.local) setTimeout(() => toast('Recomandat: pune o parolă proprie în Setări → Securitate'), 1500); }).catch(() => {});
   if (location.hash.startsWith('#conectat-')) { const p = location.hash.slice(10); history.replaceState(null, '', location.pathname); setTimeout(() => { toast((p === 'youtube' ? 'YouTube' : 'Canva') + ' conectat ✓'); p === 'youtube' ? openYouTube() : openCanva(); }, 600); }
 }

@@ -194,7 +194,8 @@ function send(ev, data, onlyPlayers) {
   for (const c of clients) if (!onlyPlayers || c.player) c.res.write(msg);
 }
 function broadcast() { send('state', publicState()); }
-setInterval(() => { for (const c of clients) c.res.write(': ping\n\n'); }, 25000);
+// „ping” la 20 s pe legătura în timp real: ecranul panoului și tableta își dau seama dacă legătura a murit în tăcere
+setInterval(() => { const t = Date.now(); for (const c of clients) { try { c.res.write(`event: ping\ndata: ${t}\n\n`); } catch {} } }, 20000);
 
 // ---------- AUTENTIFICARE ----------
 // Parolele sunt păstrate doar ca hash (scrypt). Telefonul primește un token de sesiune, nu parola.
@@ -795,7 +796,8 @@ const server = http.createServer(async (req, res) => {
       if (b.frames !== undefined) { const f = num(b.frames, 0, 1e15, 0); if (f !== status.frames) { status.frames = f; status.framesAt = Date.now(); } }
       if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); status.nowStarted = num(b.started, 0, 9e15, Date.now()); broadcast(); }
       else if (b.id !== undefined && b.id !== status.nowId) { status.nowId = str(b.id, 40); status.now = str(b.text, 200); broadcast(); }
-      return reply(res, 200, { ok: true });
+      // live: ecranul panoului are legătura în timp real înregistrată? dacă nu, se reconectează singur
+      return reply(res, 200, { ok: true, live: status.players > 0 });
     }
     if (p === '/api/login' && req.method === 'POST') {
       const b = await readJson(req, 4096);
@@ -1083,5 +1085,5 @@ function start(cb) {
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
 }
-module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), frameAge: () => (status.framesAt ? Date.now() - status.framesAt : null), VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
+module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), frameAge: () => (status.framesAt ? Date.now() - status.framesAt : null), livePlayers: () => status.players, setDisplay: (id) => { db.settings = cleanSettings({ ...db.settings, display: id }); save(); broadcast(); }, VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();
