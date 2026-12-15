@@ -98,8 +98,17 @@ function placePlayer() {
   player.setBounds(d.bounds);
   player.setFullScreen(true);
 }
+let playerOpenedAt = 0;
 function openPlayer() {
+  try { openPlayerNow(); } catch (e) {
+    // nu rămânem niciodată fără ecran: dacă deschiderea eșuează (ex. Windows încă pornește ecranele), mai încercăm
+    log('nu am putut deschide ecranul panoului: ' + e.message); player = null;
+    if (!quitting) setTimeout(() => !player && openPlayer(), 10000);
+  }
+}
+function openPlayerNow() {
   const d = targetDisplay();
+  playerOpenedAt = Date.now();
   player = new BrowserWindow({
     ...d.bounds, frame: false, show: false, backgroundColor: '#000000', title: 'Afișare Primăria Veche — Ecran afară',
     skipTaskbar: true, autoHideMenuBar: true, fullscreenable: true,
@@ -124,10 +133,19 @@ function restartPlayer(why) {
 }
 // paza ecranului: playerul trimite „semn de viață” la 10 s
 let reloads = 0, noLiveSince = 0;
+let lastDaily = '';
 setInterval(() => {
-  if (!player || player.isDestroyed() || restarting) return;
+  if (quitting || restarting) return;
+  // fereastra panoului lipsește cu totul (închisă, distrusă sau n-a putut porni) → o deschidem din nou
+  if (!player || player.isDestroyed()) { player = null; log('ecranul panoului lipsea: îl deschid'); try { server.addEvent('Ecranul panoului lipsea: l-am pornit din nou'); } catch {} return openPlayer(); }
+  // reîmprospătare zilnică la 05:00: o pornire curată pe zi, ca să nu se adune probleme peste noapte
+  const now = new Date(), day = now.toDateString();
+  if (now.getHours() === 5 && lastDaily !== day && Date.now() - playerOpenedAt > 3600000) { lastDaily = day; return restartPlayer('reîmprospătare zilnică'); }
   const age = server.beatAge();
-  if (age == null) return;                        // încă nu a pornit
+  if (age == null) {                              // nu a dat încă niciun semn de viață de la pornirea aplicației
+    if (Date.now() - playerOpenedAt > 180000) restartPlayer('nu a pornit în 3 minute');
+    return;
+  }
   if (age > 120000 || reloads >= 2) { reloads = 0; return restartPlayer('fără semn de viață ' + Math.round(age / 1000) + ' s'); }
   if (age > 45000) { reloads++; log('reîncarc ecranul (fără semn de viață)'); player.reload(); }
   else reloads = 0;

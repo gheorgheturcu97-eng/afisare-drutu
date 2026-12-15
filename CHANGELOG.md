@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.9
+**Panoul nu mai poate rămâne oprit**
+- Dacă fereastra care trimite imaginea pe panou lipsește sau nu a putut porni (de exemplu dimineața, când Windows pornește ecranele mai greu), aplicația o repornește singură în cel mult 15 secunde și reîncearcă până reușește.
+- Dacă după pornirea aplicației ecranul panoului nu dă niciun semn de viață 3 minute, e repornit automat.
+- În fiecare noapte, la 05:00, ecranul panoului se repornește curat (câteva secunde), ca să nu se adune probleme de pe o zi pe alta. Reia exact de unde trebuie, după program.
+
 ## 1.5.8
 **Imaginea arată bine pe orice panou, automat**
 - **Fără benzi negre, fără să taie nimic:** când o poză sau un clip nu umple ecranul (ex. filmat vertical), marginile goale primesc automat aceeași imagine, mărită și estompată. Imaginea principală rămâne întreagă.
