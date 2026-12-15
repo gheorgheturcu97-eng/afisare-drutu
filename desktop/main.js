@@ -112,7 +112,8 @@ function openPlayerNow() {
   player = new BrowserWindow({
     ...d.bounds, frame: false, show: false, backgroundColor: '#000000', title: 'Afișare Primăria Veche — Ecran afară',
     skipTaskbar: true, autoHideMenuBar: true, fullscreenable: true,
-    webPreferences: { backgroundThrottling: false },
+    // sesiune separată: ecranul de afară are legăturile lui cu serverul și nu poate fi blocat de aplicația de pe tabletă
+    webPreferences: { backgroundThrottling: false, partition: 'persist:ecran-afara' },
   });
   player.loadURL(URL + '/player.html');
   player.once('ready-to-show', () => { if (!panelPresent()) { checkPanel(); return; } player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
@@ -133,11 +134,24 @@ function restartPlayer(why) {
 }
 // paza ecranului: playerul trimite „semn de viață” la 10 s
 let reloads = 0, noLiveSince = 0;
-let lastDaily = '';
+let lastDaily = '', offSince = 0;
 setInterval(() => {
   if (quitting || restarting) return;
   // fereastra panoului lipsește cu totul (închisă, distrusă sau n-a putut porni) → o deschidem din nou
   if (!player || player.isDestroyed()) { player = null; log('ecranul panoului lipsea: îl deschid'); try { server.addEvent('Ecranul panoului lipsea: l-am pornit din nou'); } catch {} return openPlayer(); }
+  // ultima plasă de siguranță: ecranul panoului nu e legat de 5 minute, deși l-am tot repornit →
+  // repornim toată aplicația (exact ce ar face un om la fața locului), cel mult o dată la 30 de minute
+  if (server.livePlayers() > 0) offSince = 0; else offSince = offSince || Date.now();
+  if (offSince && Date.now() - offSince > 300000 && app.isPackaged) {
+    const mark = path.join(DATA, 'repornire-automata');
+    let last = 0; try { last = fs.statSync(mark).mtimeMs; } catch {}
+    if (Date.now() - last > 1800000) {
+      try { fs.writeFileSync(mark, new Date().toISOString()); } catch {}
+      log('ecranul panoului e oprit de 5 minute și nu-și revine: repornesc toată aplicația');
+      try { server.addEvent('Ecranul panoului nu-și revenea: am repornit toată aplicația'); } catch {}
+      quitting = true; stopWatchdog(true); app.relaunch(); return app.exit(0);
+    }
+  }
   // reîmprospătare zilnică la 05:00: o pornire curată pe zi, ca să nu se adune probleme peste noapte
   const now = new Date(), day = now.toDateString();
   if (now.getHours() === 5 && lastDaily !== day && Date.now() - playerOpenedAt > 3600000) { lastDaily = day; return restartPlayer('reîmprospătare zilnică'); }

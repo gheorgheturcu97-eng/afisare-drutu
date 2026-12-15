@@ -954,6 +954,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/info' && req.method === 'GET') return reply(res, 200, { initialPin: db.auth.initial, port: PORT, addresses: addresses() });
       if (p === '/api/health' && req.method === 'GET') return reply(res, 200, health());
+      if (p === '/api/log' && req.method === 'GET') {   // jurnalul tehnic (ultimele rânduri), ca problemele să poată fi văzute de la distanță
+        const tail = (f, n) => { try { return fs.readFileSync(path.join(DATA_DIR, f), 'utf8').split('\n').filter(Boolean).slice(-n); } catch { return []; } };
+        const app = [...tail('app.log.old', 100), ...tail('app.log', 400)].slice(-400);
+        return reply(res, 200, { version: VERSION, app, watchdog: tail('watchdog.log', 100), events: (db.events || []).slice(-60) });
+      }
       if (p === '/api/update' && req.method === 'GET') return reply(res, 200, await updateInfo());
       if (p === '/api/update' && req.method === 'POST') {
         const b = await readJson(req, 4096);

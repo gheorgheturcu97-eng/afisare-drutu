@@ -264,6 +264,19 @@ let es = null;
 // Fereastra de pe tabletă poate sta deschisă zile întregi sau poate fi minimizată; dacă legătura moare în tăcere,
 // arăta „panou oprit” deși panoul mergea. Acum: fără niciun semnal 60 s → refacem legătura și citim starea din nou.
 let lastEvt = Date.now();
+const vthumb = new Map();
+function freeVideo(v) { try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch {} }
+document.addEventListener('loadeddata', (e) => {
+  const v = e.target; if (!v.matches || !v.matches('video[data-vt]')) return;
+  try {
+    const c = document.createElement('canvas'); c.width = 320; c.height = Math.max(1, Math.round(320 * (v.videoHeight || 9) / (v.videoWidth || 16)));
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const u = c.toDataURL('image/jpeg', 0.7); vthumb.set(v.dataset.vt, u);
+    if (v.parentNode) { v.parentNode.style.backgroundImage = `url('${u}')`; v.parentNode.style.backgroundColor = '#000'; }
+  } catch {}
+  freeVideo(v);
+}, true);
+document.addEventListener('error', (e) => { const v = e.target; if (v.matches && v.matches('video[data-vt]')) freeVideo(v); }, true);
 function connectLive() {
   if (es) es.close();
   es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN)); lastEvt = Date.now();
@@ -344,7 +357,13 @@ function thumbHTML(it, w) {
     return `<div class="thumb" style="${st};background-image:url('${esc(t)}');background-color:#1c1917">${t ? '' : '<span class="ic">▶</span>'}${bd}</div>`;
   }
   if (it.type === 'image') return `<div class="thumb" style="${st};background-image:url('${esc(it.url)}')">${bd}</div>`;
-  if (it.type === 'video') return `<div class="thumb" style="${st}"><video src="${esc(it.url)}#t=0.5" muted playsinline preload="metadata"></video>${bd}</div>`;
+  if (it.type === 'video') {
+    // miniatura unui clip: o singură dată luăm un cadru și îl ținem ca poză. Un <video> lăsat în listă ține ocupată
+    // o legătură cu serverul; câteva clipuri ajungeau să blocheze toate legăturile, inclusiv pe a ecranului de afară.
+    const c = vthumb.get(it.url);
+    if (c) return `<div class="thumb" style="${st};background-image:url('${c}');background-color:#000">${bd}</div>`;
+    return `<div class="thumb" style="${st};background-color:#111"><video data-vt="${esc(it.url)}" src="${esc(it.url)}#t=0.5" muted playsinline preload="metadata"></video>${bd}</div>`;
+  }
   if (it.type === 'pdf') return `<div class="thumb" style="${st};background:linear-gradient(135deg,#334155,#0f172a)"><span class="ic" style="font-size:12cqw">PDF</span>${bd}</div>`;
   if (it.type === 'web') return `<div class="thumb" style="${st};background:linear-gradient(135deg,#1e3a8a,#0f172a)"><span class="ic" style="font-size:10cqw">WEB</span>${bd}</div>`;
   return `<div class="thumb" style="${st};background:${P.bgOf(it.bg)};color:${esc(it.color)}"><span class="tx">${esc((it.text || it.title).slice(0, 40))}</span>${bd}</div>`;
@@ -1013,12 +1032,22 @@ function openSettings() {
       </div>
       <div class="glass card"><b style="color:#fff">Conectează telefonul (în aceeași rețea Wi-Fi)</b><div id="sInfo" class="mut">${isAdmin() ? '…' : 'Cere administratorului adresa și PIN-ul.'}</div>
         <div class="row" style="gap:8px">${localStorage.getItem('panou.ios') ? '<a class="btn press" style="flex:1;display:flex;align-items:center;justify-content:center;text-decoration:none" href="capacitor://localhost/?schimba=1">Schimbă PC-ul panoului</a>' : ''}<button class="btn danger press" id="sOut" style="flex:1">Ieșire</button></div></div>
-      <div class="small" style="text-align:center;opacity:.7;margin:6px 0 2px">Versiunea instalată pe PC-ul panoului: <b style="color:#fff">${esc(S.version || '?')}</b> · ești conectat ca ${isAdmin() ? 'administrator' : 'operator'}</div>`;
+      <div class="small" style="text-align:center;opacity:.7;margin:6px 0 2px">Versiunea instalată pe PC-ul panoului: <b style="color:#fff">${esc(S.version || '?')}</b> · ești conectat ca ${isAdmin() ? 'administrator' : 'operator'}</div>
+      <button class="btn press" id="sLog" style="opacity:.8">Jurnal tehnic (pentru depanare)</button>`;
     if (isAdmin()) api('GET', '/api/info').then(i => { const el = $('#sInfo'); if (el) el.innerHTML = `Pe telefon deschide în Safari / Chrome:<br>${i.addresses.map(a => `<b style="color:#fff">http://${a}:${i.port}</b>`).join('<br>') || '—'}<br>${i.initialPin ? `PIN inițial: <b style="color:#fff;letter-spacing:1px">${esc(i.initialPin)}</b>` : 'Parola: cea setată la Securitate'}<br><span class="small">Din afara rețelei: vezi „Acces de oriunde” mai sus.</span>`; }).catch(() => {});
     if (isAdmin()) { drawRemote(); drawUpdate(); api('GET', '/api/me').then(m => { const d = $('#sOpDel'); if (d) d.style.display = m.operatorSet ? '' : 'none'; }).catch(() => {}); }
     $$('#stBody .adm').forEach(el => el.style.display = isAdmin() ? '' : 'none');
     $('#sClk').onclick = () => { settings({ showClock: !S.settings.showClock }); draw(); };
     bindPower();
+    $('#sLog').onclick = async () => {
+      try {
+        const l = await api('GET', '/api/log');
+        const txt = `Afișare Primăria Veche ${l.version}\n\n== app.log ==\n${l.app.join('\n')}\n\n== watchdog.log ==\n${l.watchdog.join('\n')}\n\n== istoric ==\n${l.events.map(e => (e.t ? new Date(e.t).toLocaleString('ro-RO') + '  ' : '') + (e.text || JSON.stringify(e))).join('\n')}`;
+        openView('log', `<div class="row"><button class="back" data-close>‹ Înapoi</button><button class="btn press" id="lgCopy" style="margin-left:auto">Copiază tot</button></div><div class="h1">Jurnal tehnic</div><div class="small mut">Apasă „Copiază tot” și trimite textul celui care te ajută.</div><pre id="lgTxt" style="white-space:pre-wrap;font-size:11px;line-height:1.35;user-select:text;-webkit-user-select:text;max-height:65vh;overflow:auto;background:#0006;padding:10px;border-radius:10px"></pre>`, false);
+        $('#lgTxt').textContent = txt; $('#lgTxt').scrollTop = 1e9;
+        $('#lgCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Copiat'); } catch { const r = document.createRange(); r.selectNodeContents($('#lgTxt')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); toast('Copiat'); } };
+      } catch (e) { toast(e.message || 'Nu am putut citi jurnalul'); }
+    };
     let tkT; $('#sTk').oninput = e => { clearTimeout(tkT); tkT = setTimeout(() => settings({ ticker: e.target.value }), 500); };
     $('#sArea').onclick = () => { settings({ area: { x: +$('#ax').value, y: +$('#ay').value, w: +$('#aw').value, h: +$('#ah').value } }); toast('Zona aplicată pe panou'); };
     $('#sAcc') && ($('#sAcc').onclick = async () => {

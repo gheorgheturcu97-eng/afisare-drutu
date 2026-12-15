@@ -1,5 +1,12 @@
 # Ce e nou
 
+## 1.5.10
+**Dacă ecranul panoului se oprește, aplicația se repornește singură**
+- Ecranul panoului scrie „OPRIT” mai mult de 5 minute și nu-și revine → aplicația se repornește complet, singură (cel mult o dată la 30 de minute). Înainte trebuia repornit MINIX-ul de mână.
+- **Jurnal tehnic** în Setări (jos): arată ce a făcut aplicația în ultimele ore, cu buton „Copiază tot”. Merge și de pe telefon, de acasă.
+- Ecranul de afară are legăturile lui separate cu programul din spate; aplicația de pe tabletă nu îl mai poate încurca.
+- Miniaturile clipurilor din listă se fac o singură dată, ca poză (lista se încarcă mai ușor).
+
 ## 1.5.9
 **Panoul nu mai poate rămâne oprit**
 - Dacă fereastra care trimite imaginea pe panou lipsește sau nu a putut porni (de exemplu dimineața, când Windows pornește ecranele mai greu), aplicația o repornește singură în cel mult 15 secunde și reîncearcă până reușește.
