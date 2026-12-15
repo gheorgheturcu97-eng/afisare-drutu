@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.11
+**Diagnostic: se vede exact de ce s-a oprit ceva**
+- **Jurnal tehnic** (Setări, jos) arată acum și starea: ACTIV / NOAPTE (ecran negru, aplicația merge) / SE REPARĂ, de cât timp e pornită, ultimul semn de viață al ecranului, câte reporniri automate au fost în 24 h, memoria folosită și ultima problemă.
+- Ecranul panoului își scrie în jurnal: când pornește, când intră în ecran negru (noapte / în afara programului), când revine dimineața, erorile de redare, erorile interne și reconectările.
+- Am scos repornirea zilnică de la 05:00 (nu ascundem probleme cu reporniri programate).
+
 ## 1.5.10
 **Dacă ecranul panoului se oprește, aplicația se repornește singură**
 - Ecranul panoului scrie „OPRIT” mai mult de 5 minute și nu-și revine → aplicația se repornește complet, singură (cel mult o dată la 30 de minute). Înainte trebuia repornit MINIX-ul de mână.

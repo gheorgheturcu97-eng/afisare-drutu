@@ -145,6 +145,9 @@ function cleanSettings(b) {
 }
 
 // ---------- stare publică + evenimente ----------
+let plogAt = 0, plogN = 0;
+// regulile de program (ore de funcționare) sunt aceleași ca pe ecran: le citim din codul comun
+const P = (() => { try { const w = {}; new Function('window', fs.readFileSync(path.join(__dirname, 'public', 'common.js'), 'utf8'))(w); return w.Panou; } catch { return { panelOpen: () => true }; } })();
 const status = { now: '', nowId: '', players: 0, lastBeat: 0, startedAt: Date.now() };
 let offlineSince = 0, offlineWhy = '';
 function addOutage(from, to, kind, note) {
@@ -795,6 +798,13 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => { clients.delete(c); if (c.player) { status.players--; if (!status.players) { status.now = ''; status.nowId = ''; } broadcast(); } });
       return;
     }
+    if (p === '/api/plog' && req.method === 'POST') {   // ecranul panoului își scrie evenimentele în jurnal (noapte, erori, reconectări)
+      if (!isLocal(req) || req.headers['x-panou'] !== 'player') return reply(res, 403, { error: 'Doar ecranul panoului' });
+      const b = await readJson(req, 4096);
+      const now = Date.now(); plogN = now - plogAt > 60000 ? 0 : plogN; if (!plogN) plogAt = now;
+      if (++plogN <= 30) { try { fs.appendFileSync(path.join(DATA_DIR, 'app.log'), new Date().toISOString() + ' ecran: ' + str(b.msg, 300).replace(/\s+/g, ' ') + '\n'); } catch {} }
+      return reply(res, 200, { ok: true });
+    }
     if ((p === '/api/now' || p === '/api/heartbeat') && req.method === 'POST') {
       if (!isLocal(req) || req.headers['x-panou'] !== 'player') return reply(res, 403, { error: 'Doar ecranul panoului' });
       const b = await readJson(req, 4096);
@@ -954,10 +964,22 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/info' && req.method === 'GET') return reply(res, 200, { initialPin: db.auth.initial, port: PORT, addresses: addresses() });
       if (p === '/api/health' && req.method === 'GET') return reply(res, 200, health());
-      if (p === '/api/log' && req.method === 'GET') {   // jurnalul tehnic (ultimele rânduri), ca problemele să poată fi văzute de la distanță
+      if (p === '/api/log' && req.method === 'GET') {
+        const lines = (() => { try { return fs.readFileSync(path.join(DATA_DIR, 'app.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } })();
+        const day = new Date(Date.now() - 24 * 3600e3).toISOString();
+        const recent = lines.filter((l) => l.slice(0, 24) >= day);
+        const beat = status.lastBeat ? Math.round((Date.now() - status.lastBeat) / 1000) : null;
+        const dark = !!db.black || !P.panelOpen(db.settings, new Date());
+        var diag = {
+          state: status.players > 0 && beat != null && beat < 60 ? (dark ? 'NOAPTE / ECRAN NEGRU (aplicația merge)' : 'ACTIV') : 'SE REPARĂ (ecranul panoului nu e legat)',
+          uptimeMin: Math.round(process.uptime() / 60), beatSec: beat, ramMB: status.playerMem ? Math.round(status.playerMem / 1e6) : null,
+          appRamMB: Math.round(process.memoryUsage().rss / 1e6),
+          restarts24h: recent.filter((l) => /repornesc|reîncarc|pornit \d/.test(l)).length,
+          lastError: (lines.filter((l) => /eroare|căd|blocat|înghețat|nu mai|lipsea/i.test(l)).pop() || ''),
+        };   // jurnalul tehnic (ultimele rânduri), ca problemele să poată fi văzute de la distanță
         const tail = (f, n) => { try { return fs.readFileSync(path.join(DATA_DIR, f), 'utf8').split('\n').filter(Boolean).slice(-n); } catch { return []; } };
         const app = [...tail('app.log.old', 100), ...tail('app.log', 400)].slice(-400);
-        return reply(res, 200, { version: VERSION, app, watchdog: tail('watchdog.log', 100), events: (db.events || []).slice(-60) });
+        return reply(res, 200, { version: VERSION, diag, app, watchdog: tail('watchdog.log', 100), events: (db.events || []).slice(-60) });
       }
       if (p === '/api/update' && req.method === 'GET') return reply(res, 200, await updateInfo());
       if (p === '/api/update' && req.method === 'POST') {

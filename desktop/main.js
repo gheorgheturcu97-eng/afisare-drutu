@@ -134,7 +134,7 @@ function restartPlayer(why) {
 }
 // paza ecranului: playerul trimite „semn de viață” la 10 s
 let reloads = 0, noLiveSince = 0;
-let lastDaily = '', offSince = 0;
+let offSince = 0;
 setInterval(() => {
   if (quitting || restarting) return;
   // fereastra panoului lipsește cu totul (închisă, distrusă sau n-a putut porni) → o deschidem din nou
@@ -152,9 +152,6 @@ setInterval(() => {
       quitting = true; stopWatchdog(true); app.relaunch(); return app.exit(0);
     }
   }
-  // reîmprospătare zilnică la 05:00: o pornire curată pe zi, ca să nu se adune probleme peste noapte
-  const now = new Date(), day = now.toDateString();
-  if (now.getHours() === 5 && lastDaily !== day && Date.now() - playerOpenedAt > 3600000) { lastDaily = day; return restartPlayer('reîmprospătare zilnică'); }
   const age = server.beatAge();
   if (age == null) {                              // nu a dat încă niciun semn de viață de la pornirea aplicației
     if (Date.now() - playerOpenedAt > 180000) restartPlayer('nu a pornit în 3 minute');

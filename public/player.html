@@ -123,7 +123,7 @@ function play(item, mode, onDone, offset = 0) {
       if (dur) timers.push(setTimeout(finish, left(dur)));
     }
   } else if (item.type === 'image') {
-    const img = new Image(); img.src = item.url; img.onerror = () => setTimeout(finish, 500);
+    const img = new Image(); img.src = item.url; img.onerror = () => { plog('eroare redare poză: ' + item.url); setTimeout(finish, 500); };
     const bg = blurBg(layer); img.className = 'fg'; img.onload = () => bg.draw(img);
     layer.appendChild(img); timers.push(setTimeout(finish, left(still)));
   } else if (item.type === 'video') {
@@ -131,7 +131,7 @@ function play(item, mode, onDone, offset = 0) {
     v.src = item.url; v.autoplay = true; v.playsInline = true; v.muted = !!item.mute;
     if (dur) { v.loop = true; timers.push(setTimeout(finish, left(dur))); } else v.onended = finish;
     if (offset > 1000) v.addEventListener('loadedmetadata', () => { if (isFinite(v.duration) && v.duration > 0) v.currentTime = (offset / 1000) % v.duration; }, { once: true });
-    v.onerror = () => setTimeout(finish, 500);
+    v.onerror = () => { plog('eroare redare clip: ' + item.url + ' ' + (v.error && v.error.message || '')); setTimeout(finish, 500); };
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
     const bg = blurBg(layer); v.className = 'fg';
     timers.push(setInterval(() => { if (v.readyState >= 2) bg.draw(v); }, 700));   // fundalul urmărește clipul (ieftin: 48×48 px)
@@ -209,7 +209,12 @@ function startLive(live) {
   playedLive = live.liveId;
   play(live, 'live', () => { if (state?.live?.liveId === live.liveId && state.live.loop) startLive(state.live); else next(); });
 }
-function dark(title) { if (cur?.mode === 'dark') return; play({ type: 'text', title, text: '', bg: '#000000', duration: 86400 }, 'dark', () => {}); }
+// jurnal: ce face ecranul (noapte, erori, reconectări) ajunge în app.log, ca să se vadă de la distanță de ce s-a oprit ceva
+function plog(m) { try { fetch('/api/plog', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' }, body: JSON.stringify({ msg: String(m).slice(0, 300) }) }).catch(() => {}); } catch {} }
+addEventListener('error', (e) => { if (e.message) plog('eroare JS: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+addEventListener('unhandledrejection', (e) => plog('eroare JS (promisiune): ' + (e.reason && e.reason.message || e.reason)));
+plog('ecranul a pornit');
+function dark(title) { if (cur?.mode === 'dark') return; plog(state?.black ? 'ecran negru (comandă)' : !playlist().length && P.panelOpen(state.settings, new Date()) ? 'ecran negru: niciun element activ acum' : 'ecran negru: în afara programului (noapte)'); play({ type: 'text', title, text: '', bg: '#000000', duration: 86400 }, 'dark', () => {}); }
 
 // ---------- reacție la schimbări ----------
 // Înainte/Înapoi numerotate: fiecare comandă se execută o singură dată, chiar dacă vine și ca semnal și prin stare
@@ -240,7 +245,7 @@ setInterval(() => {
   if (!state) return;
   applyBrightness();
   if (state.black || !P.panelOpen(state.settings, new Date())) dark('');
-  else if (cur?.mode === 'dark') next();
+  else if (cur?.mode === 'dark') { if (playlist().length) plog('revin din ecran negru: reiau programul'); next(); }
   else if (cur?.mode === 'list' && !P.activeAt(cur.item, new Date())) next();
 }, 15000);
 
@@ -301,7 +306,7 @@ setInterval(() => {
 // „ping” la 20 s) sau serverul spune că nu ne vede, refacem legătura; după 3 încercări nereușite, reîncărcăm ecranul.
 let es = null, lastEvt = Date.now(), notLive = 0, reconnects = [];
 function connect(why) {
-  if (why) { reconnects = reconnects.filter(t => Date.now() - t < 300000); reconnects.push(Date.now()); if (reconnects.length > 3) return location.reload(); }
+  if (why) { plog('refac legătura cu serverul: ' + why); reconnects = reconnects.filter(t => Date.now() - t < 300000); reconnects.push(Date.now()); if (reconnects.length > 3) return location.reload(); }
   try { es && es.close(); } catch {}
   es = new EventSource('/api/events?role=player'); lastEvt = Date.now();
   es.addEventListener('state', e => { lastEvt = Date.now(); msg.textContent = ''; onState(JSON.parse(e.data)); });
