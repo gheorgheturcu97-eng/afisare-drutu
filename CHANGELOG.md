@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.12
+**Imaginea nu mai poate rămâne blocată pe un clip**
+- Dacă un clip se blochează (imaginea stă pe loc), aplicația îi dă din nou drumul după 8 secunde; dacă tot nu pornește, după 16 secunde trece la următorul element. Înainte rămânea blocată pe acel cadru, deși pe tabletă scria „Panou conectat”.
+- Trei clipuri blocate la rând → ecranul panoului se reîncarcă singur.
+- Fiecare blocaj e scris în Jurnalul tehnic, cu numele clipului.
+
 ## 1.5.11
 **Diagnostic: se vede exact de ce s-a oprit ceva**
 - **Jurnal tehnic** (Setări, jos) arată acum și starea: ACTIV / NOAPTE (ecran negru, aplicația merge) / SE REPARĂ, de cât timp e pornită, ultimul semn de viață al ecranului, câte reporniri automate au fost în 24 h, memoria folosită și ultima problemă.
