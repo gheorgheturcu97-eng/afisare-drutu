@@ -288,9 +288,12 @@ function setupUpdater() {
   let lastPct = -10; const ping = () => { try { server.notify(); } catch {} };
   updater.on('checking-for-update', () => { upd.state = 'checking'; ping(); });
   updater.on('update-not-available', () => { upd.state = 'latest'; ping(); });
-  updater.on('update-available', (i) => { upd.state = 'downloading'; upd.version = i.version; upd.percent = 0; lastPct = 0; log('versiune nouă: ' + i.version); ping(); });
+  let seenVer = '', gotVer = '';
+  try { updater.logger = { info() {}, debug() {}, warn: (m) => log('updater (atenție): ' + String(m).slice(0, 300)), error: (m) => log('updater (eroare): ' + String(m).slice(0, 300)) }; } catch {}
+  log('instalat în: ' + process.execPath);
+  updater.on('update-available', (i) => { upd.state = 'downloading'; upd.version = i.version; upd.percent = 0; lastPct = 0; if (seenVer !== i.version) { seenVer = i.version; log('versiune nouă: ' + i.version); } ping(); });
   updater.on('download-progress', (p) => { upd.state = 'downloading'; upd.percent = Math.round(p.percent); if (upd.percent - lastPct >= 5) { lastPct = upd.percent; ping(); } });
-  updater.on('update-downloaded', (i) => { upd.state = 'ready'; upd.version = i.version; upd.percent = 100; log('descărcat: ' + i.version); ping(); });
+  updater.on('update-downloaded', (i) => { upd.state = 'ready'; upd.version = i.version; upd.percent = 100; if (gotVer !== i.version) { gotVer = i.version; log('descărcat: ' + i.version); } ping(); });
   updater.on('error', (e) => { upd.state = 'error'; upd.error = String(e && e.message || e).slice(0, 300); log('updater: ' + upd.error); ping(); });
   const check = () => updater.checkForUpdates().catch(() => {});
   setTimeout(check, 30000);
@@ -300,11 +303,28 @@ function setupUpdater() {
   setInterval(() => {
     if (upd.state !== 'ready') return;
     const st = server.state ? server.state() : {};
-    if (!st.live) installUpdate('automat, imediat');
+    if (st.live) return;
+    // O instalare care nu reușește NU se mai repetă la nesfârșit. (17 dec.: instalarea 1.5.12 a eșuat ~180 de ori la rând,
+    // la fiecare 5 minute, iar panoul a stat negru 4 minute din 5, o noapte întreagă.) Acum: o încercare automată;
+    // dacă aplicația pornește tot pe versiunea veche, mai încearcă o singură dată pe zi, noaptea, de cel mult 3 ori.
+    const a = readAttempt();
+    if (a.version === upd.version && a.n > 0) {
+      if (!upd.failed) {
+        upd.failed = true; log(`instalarea automată a versiunii ${upd.version} nu a reușit (${a.n} încercări): nu mai repet; aștept noaptea sau instalarea de mână`);
+        try { server.addEvent(`Actualizarea ${upd.version} nu s-a putut instala singură. Apasă „Instalează” la PC-ul panoului.`); } catch {}
+        ping();
+      }
+      const h = new Date().getHours();
+      if (a.n >= 3 || Date.now() - a.at < 20 * 3600e3 || h < 2 || h > 4) return;
+    }
+    installUpdate('automat');
   }, 60000);
 }
+const ATTEMPT = () => path.join(app.getPath('userData'), 'actualizare-incercata.json');
+function readAttempt() { try { return JSON.parse(fs.readFileSync(ATTEMPT(), 'utf8')); } catch { return { version: '', n: 0, at: 0 }; } }
 function installUpdate(how) {
   if (!updater || upd.state !== 'ready') return false;
+  try { const a = readAttempt(); fs.writeFileSync(ATTEMPT(), JSON.stringify({ version: upd.version, n: (a.version === upd.version ? a.n : 0) + 1, at: Date.now() })); } catch {}
   log('instalez actualizarea ' + upd.version + ' (' + how + ')');
   backupData('v' + upd.version);
   try { fs.writeFileSync(path.join(app.getPath('userData'), 'se-actualizeaza'), upd.version); } catch {}   // paznicul din Windows așteaptă
@@ -448,7 +468,8 @@ app.whenReady().then(() => {
     buildTray(); setInterval(buildTray, 3000);
     tray.on('click', openControl);
   });
-  screen.on('display-added', () => { checkPanel(); placePlayer(); });
-  screen.on('display-removed', () => { if (checkPanel()) placePlayer(); });
+  // fiecare apariție/dispariție a unui ecran se scrie în jurnal: așa se vede dacă legătura HDMI cu panoul cade
+  screen.on('display-added', (_e, d) => { log(`ecran apărut în Windows: ${d.id} (${d.size.width}×${d.size.height})`); checkPanel(); placePlayer(); });
+  screen.on('display-removed', (_e, d) => { log(`ecran dispărut din Windows: ${d.id} (${d.size.width}×${d.size.height})`); if (checkPanel()) placePlayer(); });
   screen.on('display-metrics-changed', () => { if (checkPanel()) placePlayer(); });
 });

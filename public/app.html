@@ -1145,6 +1145,7 @@ function renderUpdBanner() {
     + (isAdmin()
       ? `<div style="margin-top:4px;opacity:.9">Durează cam 30 de secunde. Panoul se stinge scurt și pornește singur. Nu se pierde nimic.</div><button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>`
       : `<div style="margin-top:4px;opacity:.9">Se instalează singură în cel mult un minut. Panoul se stinge scurt și revine.</div>`);
+  if (u.failed) el.innerHTML = `<b style="font-size:18px">Versiunea ${esc(u.version)} nu s-a putut instala singură</b><div style="margin-top:4px;opacity:.9">Panoul merge mai departe pe versiunea veche. La PC-ul panoului: apasă „Instalează acum”, iar dacă Windows întreabă ceva, apasă „Da”.</div>` + (isAdmin() ? `<button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>` : '');
   const go = $('#updGo');
   if (go) go.onclick = () => { if (!confirm('Aplicația se închide câteva secunde, se actualizează și pornește din nou. Continui?')) return; go.disabled = true; go.textContent = 'Se instalează… revine în 30 de secunde'; api('POST', '/api/update', { action: 'install' }).catch(e => toast(e.message)); };
 }

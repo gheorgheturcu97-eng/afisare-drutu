@@ -188,7 +188,7 @@ function publicState(_sess) {
     },
     desktop: !!global.panouDesktop, version: VERSION,
     power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows, task: global.panouAwake.task, panel: global.panouAwake.panel } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
-    update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto }) => ({ state, version, percent, auto }))(global.panouDesktop.update()) : null,
+    update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto, failed }) => ({ state, version, percent, auto, failed: !!failed }))(global.panouDesktop.update()) : null,
     resume: { id: status.nowId || resumeId, started: status.nowStarted || resumeStarted },   // după o repornire: reia exact de unde trebuia
     simpleUrl: remoteHealth.simpleUrl || '',
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },

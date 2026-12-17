@@ -147,7 +147,14 @@ function play(item, mode, onDone, offset = 0) {
       }
     }, 2000));
     if (offset > 1000) v.addEventListener('loadedmetadata', () => { if (isFinite(v.duration) && v.duration > 0) v.currentTime = (offset / 1000) % v.duration; }, { once: true });
-    v.onerror = () => { plog('eroare redare clip: ' + item.url + ' ' + (v.error && v.error.message || '')); setTimeout(finish, 500); };
+    let audioRetry = false;
+    v.onerror = () => {
+      const m = v.error && v.error.message || '';
+      plog('eroare redare clip: ' + item.url + ' ' + m);
+      // sunetul nu are unde ieși (ex. legătura HDMI a clipit): reluăm clipul fără sunet, în loc să-l sărim
+      if (/audio/i.test(m) && !audioRetry) { audioRetry = true; v.muted = true; v.load(); v.play().catch(() => {}); return; }
+      setTimeout(finish, 500);
+    };
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
     const bg = blurBg(layer); v.className = 'fg';
     timers.push(setInterval(() => { if (v.readyState >= 2) bg.draw(v); }, 700));   // fundalul urmărește clipul (ieftin: 48×48 px)

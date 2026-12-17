@@ -1,5 +1,12 @@
 # Ce e nou
 
+## 1.5.13
+**O actualizare care nu se poate instala nu mai oprește panoul**
+- Cauza opririlor din 16–17 decembrie: instalarea automată a versiunii noi eșua, iar aplicația o relua la fiecare 5 minute (de ~180 de ori). La fiecare încercare panoul stătea negru 4 minute.
+- Acum: o singură încercare automată. Dacă nu reușește, panoul merge mai departe pe versiunea veche, pe tabletă apare un mesaj cu butonul „Instalează acum”, iar aplicația mai încearcă singură cel mult o dată pe noapte (de 3 ori în total).
+- Jurnalul arată unde e instalată aplicația, erorile de actualizare și fiecare apariție/dispariție a ecranului de afară (HDMI).
+- Un clip al cărui sunet dă eroare e reluat fără sunet, în loc să fie sărit.
+
 ## 1.5.12
 **Imaginea nu mai poate rămâne blocată pe un clip**
 - Dacă un clip se blochează (imaginea stă pe loc), aplicația îi dă din nou drumul după 8 secunde; dacă tot nu pornește, după 16 secunde trece la următorul element. Înainte rămânea blocată pe acel cadru, deși pe tabletă scria „Panou conectat”.
