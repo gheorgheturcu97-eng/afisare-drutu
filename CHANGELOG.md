@@ -1,5 +1,11 @@
 # Ce e nou
 
+## 1.5.14
+**Imaginea rămâne pe panou**
+- Fereastra cu imaginea e așezată pe ecranul panoului printr-o metodă care ține cont de scalările diferite ale ecranelor (tabletă mărită, panou 100%). Înainte, Windows o putea pune greșit, iar panoul rămânea negru deși aplicația reda.
+- Aplicația nu mai scoate și repune fereastra pe ecran când e deja la locul ei.
+- Jurnalul tehnic arată unde e fereastra panoului, ce scalare are fiecare ecran și o poză mică cu ce desenează aplicația pentru panou.
+
 ## 1.5.13
 **O actualizare care nu se poate instala nu mai oprește panoul**
 - Cauza opririlor din 16–17 decembrie: instalarea automată a versiunii noi eșua, iar aplicația o relua la fiecare 5 minute (de ~180 de ori). La fiecare încercare panoul stătea negru 4 minute.

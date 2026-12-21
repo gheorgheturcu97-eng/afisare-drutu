@@ -64,7 +64,7 @@ function displays() {
   const prim = screen.getPrimaryDisplay().id;
   return screen.getAllDisplays()
     .sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
-    .map((d) => ({ id: String(d.id), w: d.size.width, h: d.size.height, primary: d.id === prim, bounds: d.bounds }));
+    .map((d) => ({ id: String(d.id), w: d.size.width, h: d.size.height, primary: d.id === prim, bounds: d.bounds, sf: d.scaleFactor }));
 }
 function targetDisplay() {
   const list = displays();
@@ -91,11 +91,35 @@ function displayInfo() {
     target: t ? `${t.w}×${t.h}${t.primary ? ' (principal)' : ''}` : '',
   };
 }
-function placePlayer() {
+// Pe ce ecran stă acum fereastra panoului și dacă îl acoperă tot.
+function playerSpot() {
+  const d = targetDisplay(), b = player.getBounds();
+  let on = ''; try { on = String(screen.getDisplayMatching(b).id); } catch {}
+  const same = Math.abs(b.x - d.bounds.x) <= 2 && Math.abs(b.y - d.bounds.y) <= 2 && Math.abs(b.width - d.bounds.width) <= 2 && Math.abs(b.height - d.bounds.height) <= 2;
+  const full = player.isFullScreen();
+  // corect = e pe ecranul panoului ȘI (e pe tot ecranul sau are exact dimensiunile lui)
+  return { d, b, on, full, same, ok: on === d.id && (full || same) };
+}
+function spotText() {
+  try {
+    const s = playerSpot();
+    return `fereastra ${s.b.x},${s.b.y} ${s.b.width}×${s.b.height} pe ecranul ${s.on}${s.full ? ' (tot ecranul)' : ''}; panoul = ${s.d.id} la ${s.d.bounds.x},${s.d.bounds.y} ${s.d.bounds.width}×${s.d.bounds.height}; ecrane: ` +
+      displays().map((x) => `${x.id}${x.primary ? '*' : ''} ${x.bounds.x},${x.bounds.y} ${x.bounds.width}×${x.bounds.height} @${Math.round(x.sf * 100)}%`).join(' | ') +
+      `; vizibilă=${player.isVisible()} minimizată=${player.isMinimized()} deasupra=${player.isAlwaysOnTop()}`;
+  } catch (e) { return 'necunoscut: ' + e.message; }
+}
+function placePlayer(force) {
   if (!player || player.isDestroyed()) return;
-  const d = targetDisplay();
+  const s = playerSpot();
+  if (s.ok && !force) return;                               // e deja unde trebuie: nu o mai scoatem de pe ecran degeaba
+  const d = s.d;
   player.setFullScreen(false);
+  // Ecrane cu scalări diferite (tabletă 150%, panou 100%): Windows calculează greșit o mutare făcută dintr-o dată.
+  // Întâi ducem o fereastră mică în mijlocul ecranului panoului, apoi o întindem, apoi „tot ecranul”.
+  const cx = d.bounds.x + Math.round(d.bounds.width / 4), cy = d.bounds.y + Math.round(d.bounds.height / 4);
+  player.setBounds({ x: cx, y: cy, width: Math.round(d.bounds.width / 2), height: Math.round(d.bounds.height / 2) });
   player.setBounds(d.bounds);
+  player.setBounds(d.bounds);                               // a doua oară, acum cu scalarea ecranului corect
   player.setFullScreen(true);
 }
 let playerOpenedAt = 0;
@@ -116,7 +140,7 @@ function openPlayerNow() {
     webPreferences: { backgroundThrottling: false, partition: 'persist:ecran-afara' },
   });
   player.loadURL(URL + '/player.html');
-  player.once('ready-to-show', () => { if (!panelPresent()) { checkPanel(); return; } player.show(); placePlayer(); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
+  player.once('ready-to-show', () => { if (!panelPresent()) { checkPanel(); return; } player.show(); placePlayer(true); if (displays().length > 1 && !targetDisplay().primary) player.setAlwaysOnTop(true, 'screen-saver'); });
   player.webContents.on('render-process-gone', (_e, det) => { log('ecranul s-a oprit: ' + det.reason); gfxCrash('ecran ' + det.reason); restartPlayer('proces grafic oprit'); });
   player.webContents.on('did-fail-load', () => setTimeout(() => player && !player.isDestroyed() && player.reload(), 3000));
   let hang = null;
@@ -202,7 +226,7 @@ function checkPanel() {
   if (ok && panelLost) {
     panelLost = false; log('ecranul de afară a revenit');
     try { server.addEvent('Ecranul de afară a revenit: imaginea e din nou pe panou'); server.notify(); } catch {}
-    try { if (player && !player.isDestroyed()) { player.showInactive(); placePlayer(); } } catch {}
+    try { if (player && !player.isDestroyed()) { player.showInactive(); placePlayer(true); } } catch {}
   }
   return ok;
 }
@@ -213,9 +237,8 @@ setInterval(() => {
   try {
     if (player.isMinimized()) { player.restore(); fixed = 'era minimizat'; }
     if (!player.isVisible()) { player.showInactive(); fixed = fixed || 'era ascuns'; }
-    const d = targetDisplay(), b = player.getBounds();
-    const off = Math.abs(b.x - d.bounds.x) > 2 || Math.abs(b.y - d.bounds.y) > 2 || Math.abs(b.width - d.bounds.width) > 2 || Math.abs(b.height - d.bounds.height) > 2;
-    if (off && Date.now() - lastPlace > 30000) { lastPlace = Date.now(); placePlayer(); fixed = fixed || 'nu mai era pe tot ecranul de afară'; }
+    const sp = playerSpot(), d = sp.d;
+    if (!sp.ok && Date.now() - lastPlace > 30000) { lastPlace = Date.now(); log('fereastra panoului nu e la locul ei: ' + spotText()); placePlayer(true); fixed = fixed || 'nu mai era pe tot ecranul de afară'; setTimeout(() => log('după mutare: ' + spotText()), 3000); }
     // deasupra tuturor doar când panoul are ecranul lui; cu un singur ecran nu acoperim aplicația de control
     const own = displays().length > 1 && !d.primary;
     if (player.isAlwaysOnTop() !== own) player.setAlwaysOnTop(own, 'screen-saver');
@@ -238,7 +261,7 @@ async function closeRivals() {
       await run('taskkill', ['/F', '/T', '/IM', n]);
       log('am închis ' + n); server.addEvent('Am închis ' + n + ', care se bătea cu panoul pe ecran');
     }
-    if (names.length) setTimeout(() => { try { placePlayer(); player && player.moveTop(); } catch {} }, 1500);
+    if (names.length) setTimeout(() => { try { placePlayer(true); player && player.moveTop(); } catch {} }, 1500);
     if (names.length || Date.now() - lastRunClean > 30 * 60000) {   // scos de la pornirea automată (doar pentru utilizatorul curent)
       lastRunClean = Date.now();
       const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
@@ -291,6 +314,7 @@ function setupUpdater() {
   let seenVer = '', gotVer = '';
   try { updater.logger = { info() {}, debug() {}, warn: (m) => log('updater (atenție): ' + String(m).slice(0, 300)), error: (m) => log('updater (eroare): ' + String(m).slice(0, 300)) }; } catch {}
   log('instalat în: ' + process.execPath);
+  setTimeout(() => { try { log('la pornire: ' + spotText()); } catch {} }, 15000);
   updater.on('update-available', (i) => { upd.state = 'downloading'; upd.version = i.version; upd.percent = 0; lastPct = 0; if (seenVer !== i.version) { seenVer = i.version; log('versiune nouă: ' + i.version); } ping(); });
   updater.on('download-progress', (p) => { upd.state = 'downloading'; upd.percent = Math.round(p.percent); if (upd.percent - lastPct >= 5) { lastPct = upd.percent; ping(); } });
   updater.on('update-downloaded', (i) => { upd.state = 'ready'; upd.version = i.version; upd.percent = 100; if (gotVer !== i.version) { gotVer = i.version; log('descărcat: ' + i.version); } ping(); });
@@ -345,7 +369,9 @@ function afterUpdateCheck() {
 
 global.panouDesktop = {
   list: () => displays().map(({ bounds, ...d }) => ({ ...d, role: roleOf(d) })),
-  moveTo: () => placePlayer(),
+  moveTo: () => placePlayer(true),
+  spot: () => (player && !player.isDestroyed() ? spotText() : 'fereastra panoului nu există'),
+  shot: async () => { if (!player || player.isDestroyed()) return null; const img = await player.webContents.capturePage(); return img.resize({ width: 480 }).toJPEG(70); },
   identify,
   openPath: (f) => shell.openPath(f),
   metrics,

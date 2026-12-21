@@ -964,6 +964,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/info' && req.method === 'GET') return reply(res, 200, { initialPin: db.auth.initial, port: PORT, addresses: addresses() });
       if (p === '/api/health' && req.method === 'GET') return reply(res, 200, health());
+      if (p === '/api/shot' && req.method === 'GET') {   // ce desenează acum fereastra panoului (poză mică), pentru depanare
+        let buf = null; try { buf = await global.panouDesktop.shot(); } catch {}
+        if (!buf) return reply(res, 404, { error: 'Fără imagine' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': buf.length }); return res.end(buf);
+      }
       if (p === '/api/log' && req.method === 'GET') {
         const lines = (() => { try { return fs.readFileSync(path.join(DATA_DIR, 'app.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } })();
         const day = new Date(Date.now() - 24 * 3600e3).toISOString();
@@ -975,6 +980,7 @@ const server = http.createServer(async (req, res) => {
           uptimeMin: Math.round(process.uptime() / 60), beatSec: beat, ramMB: status.playerMem ? Math.round(status.playerMem / 1e6) : null,
           appRamMB: Math.round(process.memoryUsage().rss / 1e6),
           restarts24h: recent.filter((l) => /repornesc|reîncarc|pornit \d/.test(l)).length,
+          win: (() => { try { return global.panouDesktop.spot(); } catch { return ''; } })(),
           lastError: (lines.filter((l) => /eroare|căd|blocat|înghețat|nu mai|lipsea/i.test(l)).pop() || ''),
         };   // jurnalul tehnic (ultimele rânduri), ca problemele să poată fi văzute de la distanță
         const tail = (f, n) => { try { return fs.readFileSync(path.join(DATA_DIR, f), 'utf8').split('\n').filter(Boolean).slice(-n); } catch { return []; } };
