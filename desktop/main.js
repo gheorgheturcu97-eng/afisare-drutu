@@ -1,7 +1,7 @@
 // Afișare Primăria Veche — aplicația desktop (Windows / macOS).
 // Pornește serverul, pune ecranul panoului pe monitorul ales (pe tot ecranul) și deschide aplicația de control.
 // Stabilitate: paza ecranului (repornire automată dacă se blochează), paznic independent, actualizări automate.
-const { app, BrowserWindow, screen, Tray, Menu, nativeImage, powerSaveBlocker, shell } = require('electron');
+const { app, BrowserWindow, screen, Tray, Menu, nativeImage, powerSaveBlocker, shell, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -18,9 +18,23 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Afișare Druțu'));
 const FROM_TASK = process.argv.includes('--paznic');
 if (FROM_TASK) {
   try { const st = fs.statSync(path.join(app.getPath('userData'), 'oprit-intentionat')); if (Date.now() - st.mtimeMs < 3600e3) { app.quit(); process.exit(0); } } catch {}
-  // o actualizare se instalează chiar acum: nu pornim peste instalator (ar strica instalarea)
-  try { const st = fs.statSync(path.join(app.getPath('userData'), 'se-actualizeaza')); if (Date.now() - st.mtimeMs < 180000) { app.quit(); process.exit(0); } } catch {}
 }
+// O actualizare se instalează chiar acum? Atunci nu pornim peste instalator (ar strica instalarea), indiferent cine
+// ne-a pornit: paznicul din Windows sau un om care a dat dublu-clic pe iconiță. Instalatorul pornește el aplicația la final.
+// Ne uităm chiar după programul de instalare, nu doar la ceas: cât așteaptă „Da”-ul din Windows sau copiază fișiere, el există.
+try {
+  const mark = path.join(app.getPath('userData'), 'se-actualizeaza');
+  const age = Date.now() - fs.statSync(mark).mtimeMs;
+  if (age < 15 * 60000 && process.platform === 'win32') {
+    const running = () => /"Afisare-Primaria-Veche-[^"]*\.exe"/i.test(String(require('child_process').spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000 }).stdout || ''));
+    const note = (m) => { try { fs.appendFileSync(path.join(app.getPath('userData'), 'app.log'), new Date().toISOString() + ' ' + m + '\n'); } catch {} };
+    let installing = running(), waited = 0;
+    // instalatorul tocmai ne-a pornit și se închide în câteva clipe, sau încă lucrează: îi lăsăm până la 90 de secunde
+    while (installing && waited < 90) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); waited += 5; installing = running(); }
+    if (installing) { note('pornire amânată: instalatorul actualizării încă lucrează (aștept să termine)'); app.quit(); process.exit(0); }
+    if (waited) note('am așteptat ' + waited + ' s să se închidă instalatorul, apoi am pornit normal');
+  }
+} catch {}
 if (!app.requestSingleInstanceLock()) {
   // o copie rulează deja: o întrebăm de 4 ori (cât timp poate abia porni) înainte s-o declarăm înghețată
   const http = require('http');
@@ -64,7 +78,7 @@ function displays() {
   const prim = screen.getPrimaryDisplay().id;
   return screen.getAllDisplays()
     .sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
-    .map((d) => ({ id: String(d.id), w: d.size.width, h: d.size.height, primary: d.id === prim, bounds: d.bounds, sf: d.scaleFactor }));
+    .map((d) => ({ id: String(d.id), w: d.size.width, h: d.size.height, primary: d.id === prim, bounds: d.bounds, sf: d.scaleFactor, label: String(d.label || '') }));
 }
 function targetDisplay() {
   const list = displays();
@@ -91,6 +105,61 @@ function displayInfo() {
     target: t ? `${t.w}×${t.h}${t.primary ? ' (principal)' : ''}` : '',
   };
 }
+// ---------- CE SE VEDE DE FAPT PE PANOU ----------
+// „Pagina” = ce desenează aplicația. „Ecranul” = ce compune Windows pe ecranul de afară (ce pleacă pe HDMI).
+// Dacă pagina are imagine și ecranul e negru, problema e între aplicație și Windows; se vede în Jurnal, cu cifre.
+async function pageImage() { if (!player || player.isDestroyed()) return null; try { return await player.webContents.capturePage(); } catch { return null; } }
+let shotFails = 0, shotPause = 0;
+async function screenImage() {
+  if (Date.now() < shotPause) return null;
+  try {
+    const d = targetDisplay();
+    const list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 480, height: 270 } });
+    const src = list.find((x) => String(x.display_id) === d.id) || (list.length === 1 ? list[0] : null);
+    const ok = src && src.thumbnail && !src.thumbnail.isEmpty();
+    if (ok) shotFails = 0; else if (++shotFails >= 3) { shotFails = 0; shotPause = Date.now() + 3600000; }   // nu merge: o oră de pauză
+    return ok ? src.thumbnail : null;
+  } catch { if (++shotFails >= 3) { shotFails = 0; shotPause = Date.now() + 3600000; } return null; }
+}
+function luma(img) {                                         // luminozitatea medie 0–255 a unei imagini micșorate
+  try { const b = img.resize({ width: 32, height: 18 }).toBitmap(); let s = 0, n = 0; for (let i = 0; i + 3 < b.length; i += 4) { s += (b[i] + b[i + 1] + b[i + 2]) / 3; n++; } return n ? Math.round(s / n) : -1; } catch { return -1; }
+}
+let lastCheck = 'încă neverificat';
+async function checkPanelImage() {
+  if (quitting || !player || player.isDestroyed() || panelLost) return;
+  const [p, sc] = [await pageImage(), await screenImage()];
+  const lp = p ? luma(p) : -1, ls = sc ? luma(sc) : -1;
+  const t = new Date().toLocaleTimeString('ro-RO');
+  const before = lastCheck.replace(/^\S+ /, '');
+  const now = ls < 0 ? `ecranul nu poate fi fotografiat; aplicația desenează ${lp}/255`
+    : lp > 14 && ls < 4 ? `ATENȚIE: aplicația desenează (${lp}/255), dar pe ecranul de afară e negru (${ls}/255)`
+    : `aplicația desenează ${lp}/255, pe ecranul de afară se vede ${ls}/255`;
+  if (/^ATENȚIE/.test(now) && !/^ATENȚIE/.test(before)) { log('verificarea panoului: ' + now + ' · ' + spotText()); try { server.addEvent('Aplicația desenează, dar ecranul de afară e negru (vezi Jurnalul tehnic)'); } catch {} }
+  if (!/^ATENȚIE/.test(now) && /^ATENȚIE/.test(before)) log('verificarea panoului: imaginea a revenit pe ecranul de afară');
+  lastCheck = t + ' ' + now;
+}
+setInterval(() => { checkPanelImage().catch(() => {}); }, 10 * 60000); setTimeout(() => { checkPanelImage().catch(() => {}); }, 90000);
+
+// ---------- REPORNIREA ÎNTREGII APLICAȚII (ultima treaptă, cel mult o dată la 30 de minute) ----------
+function relaunchApp(why) {
+  const mark = path.join(DATA, 'repornire-automata');
+  let last = 0; try { last = fs.statSync(mark).mtimeMs; } catch {}
+  if (Date.now() - last < 1800000 || !app.isPackaged) { log('ar trebui repornită aplicația (' + why + '), dar am repornit-o deja în ultimele 30 de minute'); return false; }
+  try { fs.writeFileSync(mark, new Date().toISOString() + ' ' + why); } catch {}
+  log('repornesc toată aplicația: ' + why);
+  try { server.addEvent('Am repornit aplicația: ' + why); } catch {}
+  quitting = true; stopWatchdog(true); app.relaunch(); app.exit(0);
+  return true;
+}
+// Sănătatea fișierelor: la fiecare minut verificăm că programul mai poate deschide fișiere. Dacă nu (3 minute la rând),
+// repornim aplicația — exact ce făcea până acum un om, de mână, când panoul rămânea negru.
+let fsBad = 0;
+setInterval(() => {
+  if (quitting) return;
+  if (server.fsCheck()) { fsBad = 0; return; }
+  if (++fsBad >= 3) { fsBad = 0; relaunchApp('fișierele nu mai pot fi deschise (' + (server.fileStats().lastError || 'eroare necunoscută') + ')'); }
+}, 60000);
+
 // Pe ce ecran stă acum fereastra panoului și dacă îl acoperă tot.
 function playerSpot() {
   const d = targetDisplay(), b = player.getBounds();
@@ -104,7 +173,7 @@ function spotText() {
   try {
     const s = playerSpot();
     return `fereastra ${s.b.x},${s.b.y} ${s.b.width}×${s.b.height} pe ecranul ${s.on}${s.full ? ' (tot ecranul)' : ''}; panoul = ${s.d.id} la ${s.d.bounds.x},${s.d.bounds.y} ${s.d.bounds.width}×${s.d.bounds.height}; ecrane: ` +
-      displays().map((x) => `${x.id}${x.primary ? '*' : ''} ${x.bounds.x},${x.bounds.y} ${x.bounds.width}×${x.bounds.height} @${Math.round(x.sf * 100)}%`).join(' | ') +
+      displays().map((x) => `${x.id}${x.primary ? '*' : ''}${x.label ? ' „' + x.label + '”' : ''} ${x.bounds.x},${x.bounds.y} ${x.bounds.width}×${x.bounds.height} @${Math.round(x.sf * 100)}%`).join(' | ') +
       `; vizibilă=${player.isVisible()} minimizată=${player.isMinimized()} deasupra=${player.isAlwaysOnTop()}`;
   } catch (e) { return 'necunoscut: ' + e.message; }
 }
@@ -114,12 +183,8 @@ function placePlayer(force) {
   if (s.ok && !force) return;                               // e deja unde trebuie: nu o mai scoatem de pe ecran degeaba
   const d = s.d;
   player.setFullScreen(false);
-  // Ecrane cu scalări diferite (tabletă 150%, panou 100%): Windows calculează greșit o mutare făcută dintr-o dată.
-  // Întâi ducem o fereastră mică în mijlocul ecranului panoului, apoi o întindem, apoi „tot ecranul”.
-  const cx = d.bounds.x + Math.round(d.bounds.width / 4), cy = d.bounds.y + Math.round(d.bounds.height / 4);
-  player.setBounds({ x: cx, y: cy, width: Math.round(d.bounds.width / 2), height: Math.round(d.bounds.height / 2) });
   player.setBounds(d.bounds);
-  player.setBounds(d.bounds);                               // a doua oară, acum cu scalarea ecranului corect
+  player.setBounds(d.bounds);                               // a doua oară: dacă ecranele au scalări diferite, abia acum iese exact
   player.setFullScreen(true);
 }
 let playerOpenedAt = 0;
@@ -166,16 +231,7 @@ setInterval(() => {
   // ultima plasă de siguranță: ecranul panoului nu e legat de 5 minute, deși l-am tot repornit →
   // repornim toată aplicația (exact ce ar face un om la fața locului), cel mult o dată la 30 de minute
   if (server.livePlayers() > 0) offSince = 0; else offSince = offSince || Date.now();
-  if (offSince && Date.now() - offSince > 300000 && app.isPackaged) {
-    const mark = path.join(DATA, 'repornire-automata');
-    let last = 0; try { last = fs.statSync(mark).mtimeMs; } catch {}
-    if (Date.now() - last > 1800000) {
-      try { fs.writeFileSync(mark, new Date().toISOString()); } catch {}
-      log('ecranul panoului e oprit de 5 minute și nu-și revine: repornesc toată aplicația');
-      try { server.addEvent('Ecranul panoului nu-și revenea: am repornit toată aplicația'); } catch {}
-      quitting = true; stopWatchdog(true); app.relaunch(); return app.exit(0);
-    }
-  }
+  if (offSince && Date.now() - offSince > 300000 && app.isPackaged) { offSince = Date.now(); if (relaunchApp('ecranul panoului e oprit de 5 minute și nu-și revine')) return; }
   const age = server.beatAge();
   if (age == null) {                              // nu a dat încă niciun semn de viață de la pornirea aplicației
     if (Date.now() - playerOpenedAt > 180000) restartPlayer('nu a pornit în 3 minute');
@@ -201,7 +257,7 @@ setInterval(() => {
 // ---------- ECRANUL RĂMÂNE AL NOSTRU ----------
 // La 5 secunde: dacă altă fereastră (ex. ScreenCloud) a acoperit panoul, dacă fereastra a fost ascunsă,
 // minimizată sau mutată, o readucem deasupra, pe tot ecranul de afară.
-let identUntil = 0, lastFix = 0, lastPlace = 0;
+let identUntil = 0, lastFix = 0, lastPlace = 0, places = [], placePause = 0;
 // ---------- ECRANUL DE AFARĂ PIERDUT (HDMI) ----------
 // Windows mai „pierde” uneori al doilea ecran. Atunci NU punem imaginea panoului peste aplicația de pe tabletă;
 // o ascundem, încercăm la 2 minute să readucem ecranul („extinde ecranele”) și o punem la loc singuri când revine.
@@ -238,7 +294,13 @@ setInterval(() => {
     if (player.isMinimized()) { player.restore(); fixed = 'era minimizat'; }
     if (!player.isVisible()) { player.showInactive(); fixed = fixed || 'era ascuns'; }
     const sp = playerSpot(), d = sp.d;
-    if (!sp.ok && Date.now() - lastPlace > 30000) { lastPlace = Date.now(); log('fereastra panoului nu e la locul ei: ' + spotText()); placePlayer(true); fixed = fixed || 'nu mai era pe tot ecranul de afară'; setTimeout(() => log('după mutare: ' + spotText()), 3000); }
+    // o mutăm la loc cel mult o dată la 30 s; dacă tot nu „se prinde” după 5 încercări în 10 minute, ne oprim o jumătate
+    // de oră (și scriem în jurnal), ca imaginea să nu pâlpâie la nesfârșit
+    places = places.filter((t) => Date.now() - t < 600000);
+    if (!sp.ok && Date.now() - lastPlace > 30000 && Date.now() > placePause) {
+      if (places.length >= 5) { placePause = Date.now() + 1800000; log('fereastra panoului nu rămâne la locul ei după 5 mutări: mă opresc 30 de minute · ' + spotText()); }
+      else { lastPlace = Date.now(); places.push(lastPlace); log('fereastra panoului nu e la locul ei: ' + spotText()); placePlayer(true); fixed = fixed || 'nu mai era pe tot ecranul de afară'; setTimeout(() => { try { log('după mutare: ' + spotText()); } catch {} }, 3000); }
+    }
     // deasupra tuturor doar când panoul are ecranul lui; cu un singur ecran nu acoperim aplicația de control
     const own = displays().length > 1 && !d.primary;
     if (player.isAlwaysOnTop() !== own) player.setAlwaysOnTop(own, 'screen-saver');
@@ -293,6 +355,9 @@ function metrics() {
 
 // ---------- actualizări automate (GitHub Releases) ----------
 const upd = { state: 'idle', version: '', percent: 0, error: '', auto: process.platform === 'win32' && app.isPackaged };
+// Aplicația instalată „pentru toți utilizatorii” (în Program Files) nu se poate actualiza fără ca cineva să apese „Da”
+// la întrebarea Windows. Atunci NU mai închidem aplicația singuri: versiunea nouă așteaptă butonul „Instalează acum”.
+upd.needsAdmin = (() => { try { const e = process.execPath.toLowerCase(); return [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432].filter(Boolean).some((d) => e.startsWith(d.toLowerCase() + path.sep)); } catch { return false; } })();
 let updater = null;
 function backupData(tag) {
   try {
@@ -328,6 +393,7 @@ function setupUpdater() {
     if (upd.state !== 'ready') return;
     const st = server.state ? server.state() : {};
     if (st.live) return;
+    if (upd.needsAdmin) { if (!upd.told) { upd.told = true; log(`versiunea ${upd.version} e descărcată; aștept butonul „Instalează acum” (Windows cere confirmare, nu o instalez singur)`); ping(); } return; }
     // O instalare care nu reușește NU se mai repetă la nesfârșit. (17 dec.: instalarea 1.5.12 a eșuat ~180 de ori la rând,
     // la fiecare 5 minute, iar panoul a stat negru 4 minute din 5, o noapte întreagă.) Acum: o încercare automată;
     // dacă aplicația pornește tot pe versiunea veche, mai încearcă o singură dată pe zi, noaptea, de cel mult 3 ori.
@@ -371,7 +437,12 @@ global.panouDesktop = {
   list: () => displays().map(({ bounds, ...d }) => ({ ...d, role: roleOf(d) })),
   moveTo: () => placePlayer(true),
   spot: () => (player && !player.isDestroyed() ? spotText() : 'fereastra panoului nu există'),
-  shot: async () => { if (!player || player.isDestroyed()) return null; const img = await player.webContents.capturePage(); return img.resize({ width: 480 }).toJPEG(70); },
+  shot: async (what) => {
+    const img = what === 'page' ? await pageImage() : (await screenImage()) || (await pageImage());
+    return img && !img.isEmpty() ? img.resize({ width: 480 }).toJPEG(70) : null;
+  },
+  panelCheck: () => lastCheck,
+  relaunch: (why) => relaunchApp(why),
   identify,
   openPath: (f) => shell.openPath(f),
   metrics,
@@ -400,15 +471,31 @@ function stopWatchdog(temporarily) {
 
 // ---------- control ----------
 function openControl() {
-  if (control) { control.show(); control.focus(); return; }
+  if (control && !control.isDestroyed()) { if (!controlOk) loadControl(); if (control.isMinimized()) control.restore(); control.show(); control.focus(); return; }
+  controlOk = false;
   const prim = screen.getPrimaryDisplay().workArea;
   control = new BrowserWindow({ width: Math.min(1100, prim.width), height: Math.min(860, prim.height), x: prim.x + 40, y: prim.y + 40,
     title: 'Afișare Primăria Veche — Ecran tabletă', icon: ICON, backgroundColor: '#0b0c10', autoHideMenuBar: true,
     webPreferences: { backgroundThrottling: false } });                     // nu „adoarme” când e minimizată
-  control.loadURL(URL + '/app.html#t=' + encodeURIComponent(server.localAdminToken()));   // pe PC-ul panoului intră direct
+  loadControl();
   control.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });   // linkuri externe în browser
-  control.on('closed', () => { control = null; });
+  // Fereastra nu mai rămâne goală: dacă pagina nu s-a încărcat sau procesul ei a căzut, reîncercăm singuri.
+  control.webContents.on('did-navigate', (_e, _u, code) => { controlOk = !code || code < 400; });
+  control.webContents.on('did-fail-load', (_e, code, desc, _u, isMain) => { if (!isMain || code === -3) return; controlOk = false; log(`aplicația de control nu s-a încărcat (${code} ${desc}): reîncerc`); setTimeout(loadControl, 3000); });
+  control.webContents.on('render-process-gone', (_e, det) => { controlOk = false; log('aplicația de control s-a oprit (' + det.reason + '): o reîncarc'); setTimeout(loadControl, 1500); });
+  let hung = null;
+  control.on('unresponsive', () => { clearTimeout(hung); hung = setTimeout(() => { log('aplicația de control nu răspunde de 30 s: o reîncarc'); loadControl(); }, 30000); });
+  control.on('responsive', () => clearTimeout(hung));
+  control.on('closed', () => { control = null; controlOk = false; });
 }
+let controlOk = false, controlTry = 0;
+function loadControl() {
+  if (!control || control.isDestroyed()) return;
+  controlTry = Date.now();
+  control.loadURL(URL + '/app.html#t=' + encodeURIComponent(server.localAdminToken())).catch(() => {});   // pe PC-ul panoului intră direct
+}
+// plasă de siguranță: fereastra e deschisă, dar pagina ei nu s-a încărcat în 20 de secunde → încă o încercare
+setInterval(() => { if (control && !control.isDestroyed() && !controlOk && Date.now() - controlTry > 20000) { log('aplicația de control e goală: o reîncarc'); loadControl(); } }, 10000);
 
 // ---------- MEREU PORNIT ----------
 // 1) cât rulează aplicația, Windows nu are voie să adoarmă PC-ul sau să stingă ecranele;
@@ -493,7 +580,7 @@ app.whenReady().then(() => {
     };
     buildTray(); setInterval(buildTray, 3000);
     tray.on('click', openControl);
-  });
+  }, (e) => { log('nu pot porni: ' + (e.code || e.message) + ' — ies; paznicul din Windows mă pornește din nou'); quitting = true; app.exit(1); });
   // fiecare apariție/dispariție a unui ecran se scrie în jurnal: așa se vede dacă legătura HDMI cu panoul cade
   screen.on('display-added', (_e, d) => { log(`ecran apărut în Windows: ${d.id} (${d.size.width}×${d.size.height})`); checkPanel(); placePlayer(); });
   screen.on('display-removed', (_e, d) => { log(`ecran dispărut din Windows: ${d.id} (${d.size.width}×${d.size.height})`); if (checkPanel()) placePlayer(); });

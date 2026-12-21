@@ -1,5 +1,23 @@
 # Ce e nou
 
+## 1.6.0
+**Cauza panoului negru după câteva ore: reparată**
+- **Fișierele de clip rămâneau deschise.** De fiecare dată când redarea unui clip era întreruptă, programul lăsa fișierul deschis pentru totdeauna. După 1–2 ore de redare, Windows nu-l mai lăsa să deschidă nimic: panoul rămânea negru (deși tableta arăta „LIVE”), paginile nu se mai încărcau pe telefon, fereastra aplicației apărea goală, iar jurnalul nu se mai scria. Acum fiecare fișier se închide mereu.
+- **Paginile aplicației stau în memorie** de la pornire: se încarcă și dacă discul refuză pe moment.
+- **Paznicii verifică și fișierele**, nu doar că aplicația „răspunde”. Dacă fișierele nu mai pot fi deschise, aplicația se repornește singură în cel mult 3 minute și scrie de ce.
+
+**Tableta spune adevărul**
+- **„Pe panou acum”**: o poză reală a ecranului de afară, pe ecranul principal (și de pe telefon).
+- Nu mai scrie „LIVE” când panoul e stins: apare „PROGRAM ÎNCHIS” (în afara orelor) sau „NIMIC PROGRAMAT”.
+- Jurnalul tehnic arată: câte fișiere sunt deschise și câte redări au fost întrerupte, ce desenează aplicația și ce se vede pe ecran (două poze), numele și scalarea fiecărui ecran.
+- În jurnal se scrie **cine a schimbat ce** în setări (ore de funcționare, luminozitate, ecran negru).
+
+**Aplicația nu mai rămâne goală sau închisă**
+- Fereastra de pe tabletă se reîncarcă singură dacă pagina ei nu s-a încărcat.
+- **Actualizări:** când Windows cere confirmare la instalare, aplicația NU se mai închide singură. Versiunea nouă așteaptă butonul „Instalează acum”; până atunci panoul merge normal.
+- Aplicația nu mai pornește peste o instalare aflată în curs.
+- Dacă portul aplicației e ocupat la pornire, reîncearcă, apoi lasă paznicul din Windows s-o pornească curat.
+
 ## 1.5.14
 **Imaginea rămâne pe panou**
 - Fereastra cu imaginea e așezată pe ecranul panoului printr-o metodă care ține cont de scalările diferite ale ecranelor (tabletă mărită, panou 100%). Înainte, Windows o putea pune greșit, iar panoul rămânea negru deși aplicația reda.

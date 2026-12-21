@@ -192,7 +192,7 @@ function play(item, mode, onDone, offset = 0) {
   const old = cur;
   cur = { layer, item, mode, cleanup() { done = true; timers.forEach(clearTimeout); try { yt && yt.destroy(); } catch {} const v = layer.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } layer.remove(); } };
   if (old) setTimeout(() => old.cleanup(), 700);
-  if (mode !== 'dark') fetch('/api/now', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' }, body: JSON.stringify({ id: item.id || '', started, text: (item.title || item.text || item.url || '').slice(0, 200) }) }).catch(() => {});
+  if (mode !== 'dark') fetch('/api/now', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' }, body: JSON.stringify({ id: item.id || '', started, text: (item.title || item.text || item.url || '').slice(0, 200), mode, why: '' }) }).catch(() => {});
 }
 
 const playlist = () => (state?.items || []).filter(i => P.activeAt(i, new Date()));
@@ -237,7 +237,21 @@ function plog(m) { try { fetch('/api/plog', { method: 'POST', headers: { 'Conten
 addEventListener('error', (e) => { if (e.message) plog('eroare JS: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
 addEventListener('unhandledrejection', (e) => plog('eroare JS (promisiune): ' + (e.reason && e.reason.message || e.reason)));
 plog('ecranul a pornit');
-function dark(title) { if (cur?.mode === 'dark') return; plog(state?.black ? 'ecran negru (comandă)' : !playlist().length && P.panelOpen(state.settings, new Date()) ? 'ecran negru: niciun element activ acum' : 'ecran negru: în afara programului (noapte)'); play({ type: 'text', title, text: '', bg: '#000000', duration: 86400 }, 'dark', () => {}); }
+// De ce e negru ecranul acum (ajunge și pe tabletă, ca să nu mai scrie „LIVE” când panoul e stins intenționat)
+let darkWhy = '';
+function whyDark() { return state?.black ? 'black' : !P.panelOpen(state.settings, new Date()) ? 'hours' : 'empty'; }
+function beat(extra) {
+  const it = cur && cur.mode !== 'dark' ? cur.item : null;
+  return JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mode: cur ? cur.mode : 'none', why: cur?.mode === 'dark' ? darkWhy : '', ...extra });
+}
+function dark(title) {
+  const w = whyDark();
+  if (cur?.mode === 'dark') { if (w !== darkWhy) { darkWhy = w; sendBeat(); } return; }
+  darkWhy = w;
+  plog(w === 'black' ? 'ecran negru (comandă)' : w === 'empty' ? 'ecran negru: niciun element activ acum' : 'ecran negru: în afara programului (noapte)');
+  play({ type: 'text', title, text: '', bg: '#000000', duration: 86400 }, 'dark', () => {});
+  sendBeat();
+}
 
 // ---------- reacție la schimbări ----------
 // Înainte/Înapoi numerotate: fiecare comandă se execută o singură dată, chiar dacă vine și ca semnal și prin stare
@@ -310,12 +324,12 @@ const msg = document.getElementById('msg');
 // numărăm cadrele desenate: dacă se opresc (placa video înghețată), aplicația repornește ecranul
 let frames = 0; (function tick() { frames++; requestAnimationFrame(tick); })();
 // semn de viață pentru paza aplicației (dacă ecranul se blochează, aplicația îl repornește)
-setInterval(() => {
-  const it = cur && cur.mode !== 'dark' ? cur.item : null;
-  fetch('/api/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' },
-    body: JSON.stringify({ id: it?.id || '', text: it ? (it.title || it.text || it.url || '').slice(0, 200) : '', mem: performance.memory?.usedJSHeapSize || 0, frames }) })
+function sendBeat() {
+  return fetch('/api/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panou': 'player' },
+    body: beat({ mem: performance.memory?.usedJSHeapSize || 0, frames }) })
     .then(r => r.json()).then(j => { if (j && j.live === false && ++notLive >= 2) { notLive = 0; connect('serverul nu vede legătura'); } else if (j && j.live) notLive = 0; }).catch(() => {});
-}, 10000);
+}
+setInterval(sendBeat, 10000);
 // preîncărcare: următoarea poză din listă e deja în memorie când îi vine rândul
 const preloaded = new Map();
 setInterval(() => {

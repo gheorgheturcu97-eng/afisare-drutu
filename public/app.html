@@ -169,6 +169,10 @@ label.l{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
     <div class="stage"><div id="nowThumb" class="thumb"></div><div class="badge"><i id="nowDot"></i><span id="nowLabel">ACUM</span></div></div>
     <div id="nowTitle" class="meta"></div>
     <div id="nextLine" class="small" style="padding:0 14px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+    <div id="shotBox" class="hidden" style="display:flex;gap:10px;align-items:center;padding:6px 14px 2px">
+      <img id="shotImg" alt="Ce se vede acum pe panou" style="width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:1px solid #ffffff33;background:#000;flex:none">
+      <span class="small"><b style="color:#fff">Pe panou acum</b><br><span id="shotNote">poză reală a ecranului de afară</span></span>
+    </div>
     <div class="ctrls">
       <button class="btn press" id="bPrev" aria-label="Anteriorul">‹ Înapoi</button>
       <button class="btn press" id="bBlack">Ecran negru</button>
@@ -264,8 +268,27 @@ let es = null;
 // Fereastra de pe tabletă poate sta deschisă zile întregi sau poate fi minimizată; dacă legătura moare în tăcere,
 // arăta „panou oprit” deși panoul mergea. Acum: fără niciun semnal 60 s → refacem legătura și citim starea din nou.
 let lastEvt = Date.now();
-const vthumb = new Map();
+const vthumb = new Map(), vtried = new Set();
 function freeVideo(v) { try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch {} }
+// poza reală a ecranului de afară (la cel mult 10 s, doar cât pagina e deschisă și vizibilă)
+let shotAt = 0, shotBusy = false, shotUrl = '';
+async function refreshShot(force) {
+  const box = $('#shotBox'); if (!box || !S || !S.desktop || !TOKEN) return;
+  // de la distanță: cel mult o poză la 15 s cât pagina e în față. Pe tableta de lângă panou, care stă mereu deschisă:
+  // doar cât umblă cineva la ea (ultimele 5 minute), ca PC-ul să nu fotografieze ecranul zi și noapte degeaba.
+  if (shotBusy || document.visibilityState !== 'visible' || (!force && Date.now() - shotAt < 15000)) return;
+  if (!force && LOCAL && Date.now() - lastTouch > 300000) return;
+  shotBusy = true; shotAt = Date.now();
+  try {
+    const r = await fetch('/api/shot?what=screen&t=' + Date.now(), { headers: { 'X-Token': TOKEN } });
+    if (r.ok) { const b = await r.blob(); const u = URL.createObjectURL(b); $('#shotImg').src = u; if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = u; box.classList.remove('hidden'); $('#shotNote').textContent = 'poză reală a ecranului de afară · ' + new Date().toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+    else if (!shotUrl) box.classList.add('hidden');
+  } catch {}
+  shotBusy = false;
+}
+let lastTouch = Date.now();
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { const idle = Date.now() - lastTouch > 300000; lastTouch = Date.now(); if (idle) refreshShot(true); }, { passive: true });
+setInterval(() => refreshShot(), 15000);
 document.addEventListener('loadeddata', (e) => {
   const v = e.target; if (!v.matches || !v.matches('video[data-vt]')) return;
   try {
@@ -299,7 +322,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function start() {
   show('home');
   connectLive();
-  api('GET', '/api/me').then(m => { ROLE = m.role; localStorage.setItem('panou.role', ROLE); document.body.classList.toggle('operator', ROLE !== 'admin'); if (m.initial && m.local) setTimeout(() => toast('Recomandat: pune o parolă proprie în Setări → Securitate'), 1500); }).catch(() => {});
+  api('GET', '/api/me').then(m => { ROLE = m.role; LOCAL = !!m.local; renderUpdBanner(); localStorage.setItem('panou.role', ROLE); document.body.classList.toggle('operator', ROLE !== 'admin'); if (m.initial && m.local) setTimeout(() => toast('Recomandat: pune o parolă proprie în Setări → Securitate'), 1500); }).catch(() => {});
   if (location.hash.startsWith('#conectat-')) { const p = location.hash.slice(10); history.replaceState(null, '', location.pathname); setTimeout(() => { toast((p === 'youtube' ? 'YouTube' : 'Canva') + ' conectat ✓'); p === 'youtube' ? openYouTube() : openCanva(); }, 600); }
 }
 // pornire conectare Canva / YouTube: bilet de o singură folosință (parola nu apare în adresă)
@@ -362,6 +385,8 @@ function thumbHTML(it, w) {
     // o legătură cu serverul; câteva clipuri ajungeau să blocheze toate legăturile, inclusiv pe a ecranului de afară.
     const c = vthumb.get(it.url);
     if (c) return `<div class="thumb" style="${st};background-image:url('${c}');background-color:#000">${bd}</div>`;
+    if (vtried.has(it.url)) return `<div class="thumb" style="${st};background:linear-gradient(135deg,#1f2937,#0b0c10)"><span class="ic" style="font-size:9cqw">▶ VIDEO</span>${bd}</div>`;
+    vtried.add(it.url);
     return `<div class="thumb" style="${st};background-color:#111"><video data-vt="${esc(it.url)}" src="${esc(it.url)}#t=0.5" muted playsinline preload="metadata"></video>${bd}</div>`;
   }
   if (it.type === 'pdf') return `<div class="thumb" style="${st};background:linear-gradient(135deg,#334155,#0f172a)"><span class="ic" style="font-size:12cqw">PDF</span>${bd}</div>`;
@@ -396,11 +421,15 @@ function renderHome() {
   // acum
   const nowIt = S.live ? S.live : items.find(i => i.id === S.status.nowId);
   $('#nowThumb').outerHTML = nowIt && !S.black ? thumbHTML(nowIt, '100%').replace('class="thumb"', 'class="thumb" id="nowThumb"') : '<div id="nowThumb" class="thumb" style="width:100%;background:#000"></div>';
-  $('#nowLabel').textContent = S.black ? 'ECRAN NEGRU' : !online ? 'OPRIT' : S.live ? (S.live.loop ? 'ÎN BUCLĂ' : 'LIVE') : 'LIVE';
-  $('#nowDot').style.background = online && !S.black ? 'var(--red)' : '#6b6f7a';
+  // ce spune chiar ecranul panoului că face: redă, sau e pe negru și de ce
+  const darkWhy = online && !S.black && S.status.mode === 'dark' ? (S.status.why || 'empty') : '';
+  $('#nowLabel').textContent = S.black ? 'ECRAN NEGRU' : !online ? 'OPRIT' : darkWhy === 'hours' ? 'PROGRAM ÎNCHIS' : darkWhy ? 'NIMIC PROGRAMAT' : S.live ? (S.live.loop ? 'ÎN BUCLĂ' : 'LIVE') : 'LIVE';
+  $('#nowDot').style.background = online && !S.black && !darkWhy ? 'var(--red)' : '#6b6f7a';
   { const list = items.filter(x => P.activeAt(x, new Date())), k = list.findIndex(x => x.id === S.status.nowId), nx = list.length > 1 ? list[(k + 1) % list.length] : null;
     $('#nextLine').textContent = !S.black && !S.live && nx ? 'Urmează: ' + (nx.title || nx.text || nx.url || '') : ''; }
-  $('#nowTitle').textContent = S.black ? 'Nu se afișează nimic' : (nowIt ? (nowIt.title || nowIt.text || nowIt.url) : S.status.now || 'Nimic pe ecran');
+  $('#nowTitle').textContent = S.black ? 'Nu se afișează nimic' : darkWhy === 'hours' ? 'Panoul e stins: acum e în afara orelor de funcționare (vezi Program)' : darkWhy ? 'Panoul e stins: niciun element nu e programat la ora asta' : (nowIt ? (nowIt.title || nowIt.text || nowIt.url) : S.status.now || 'Nimic pe ecran');
+  if (darkWhy) $('#nextLine').textContent = '';
+  refreshShot();
   $('#bBlack').textContent = S.black ? 'Pornește' : S.live ? 'Oprește' : 'Ecran negru';
   $('#bBlack').classList.toggle('pri', !!S.black);
   // setări rapide
@@ -410,7 +439,8 @@ function renderHome() {
   $('#rotNote').textContent = st.rotate !== false ? 'Pui conținut, panoul îl rotește singur' : 'Panoul rămâne pe slide-ul curent';
   $('#imgSec').textContent = st.imageSeconds + ' s';
   if (document.activeElement !== $('#briHome')) $('#briHome').value = st.brightness;
-  $('#briVal').textContent = st.brightness + '%';
+  $('#briVal').textContent = st.brightness + '%' + (st.brightness < 25 ? ' ⚠' : '');
+  $('#briVal').title = st.brightness < 25 ? 'Luminozitate foarte mică: panoul se vede aproape negru' : '';
   // zile
   const todayI = P.dayIdx(new Date());
   $('#dayStrip').innerHTML = ZI.map((z, i) => `<button class="press ${i === selDay ? 'on' : ''} ${i === todayI ? 'today' : ''}" role="tab" aria-selected="${i === selDay}" aria-label="${ZILE[i]}" data-d="${i}">${z}</button>`).join('');
@@ -1045,8 +1075,9 @@ function openSettings() {
         const txt = `Afișare Primăria Veche ${l.version}\n${JSON.stringify(l.diag || {})}\n\n== app.log ==\n${l.app.join('\n')}\n\n== watchdog.log ==\n${l.watchdog.join('\n')}\n\n== istoric ==\n${l.events.map(e => (e.t ? new Date(e.t).toLocaleString('ro-RO') + '  ' : '') + (e.text || JSON.stringify(e))).join('\n')}`;
         openView('log', `<div class="row"><button class="back" data-close>‹ Înapoi</button><button class="btn press" id="lgCopy" style="margin-left:auto">Copiază tot</button></div><div class="h1">Jurnal tehnic</div><div class="glass card" id="lgDiag" style="font-size:14px;line-height:1.6"></div><div class="small mut">Apasă „Copiază tot” și trimite textul celui care te ajută.</div><pre id="lgTxt" style="white-space:pre-wrap;font-size:11px;line-height:1.35;user-select:text;-webkit-user-select:text;max-height:65vh;overflow:auto;background:#0006;padding:10px;border-radius:10px"></pre>`, false);
         const g = l.diag || {};
-        $('#lgDiag').innerHTML = `Stare: <b style="color:#fff">${esc(g.state || '?')}</b><br>Pornită de: <b style="color:#fff">${g.uptimeMin >= 60 ? Math.floor(g.uptimeMin / 60) + ' h ' + g.uptimeMin % 60 + ' min' : (g.uptimeMin ?? '?') + ' min'}</b><br>Ultimul semn de viață al ecranului: <b style="color:#fff">${g.beatSec == null ? 'niciunul' : 'acum ' + g.beatSec + ' s'}</b><br>Reporniri / reîncărcări automate în 24 h: <b style="color:#fff">${g.restarts24h ?? '?'}</b><br>Memorie: <b style="color:#fff">ecran ${g.ramMB ?? '?'} MB · aplicație ${g.appRamMB ?? '?'} MB</b><br>Ultima problemă: <span class="small">${esc(g.lastError || 'niciuna')}</span><br>Fereastra panoului: <span class="small">${esc(g.win || '?')}</span><div class="small mut" style="margin-top:8px">Ce desenează acum aplicația pentru panou:</div><img id="lgShot" alt="" style="max-width:100%;border-radius:8px;border:1px solid #fff3;background:#000;min-height:40px">`;
-        fetch('/api/shot?t=' + Date.now(), { headers: { 'X-Token': TOKEN } }).then(r => r.ok ? r.blob() : null).then(b => { if (b && $('#lgShot')) $('#lgShot').src = URL.createObjectURL(b); }).catch(() => {});
+        $('#lgDiag').innerHTML = `Stare: <b style="color:#fff">${esc(g.state || '?')}</b><br>Pornită de: <b style="color:#fff">${g.uptimeMin >= 60 ? Math.floor(g.uptimeMin / 60) + ' h ' + g.uptimeMin % 60 + ' min' : (g.uptimeMin ?? '?') + ' min'}</b><br>Ultimul semn de viață al ecranului: <b style="color:#fff">${g.beatSec == null ? 'niciunul' : 'acum ' + g.beatSec + ' s'}</b><br>Reporniri / reîncărcări automate în 24 h: <b style="color:#fff">${g.restarts24h ?? '?'}</b><br>Memorie: <b style="color:#fff">ecran ${g.ramMB ?? '?'} MB · aplicație ${g.appRamMB ?? '?'} MB</b><br>Ultima problemă: <span class="small">${esc(g.lastError || 'niciuna')}</span><br>Ecranul panoului spune: <b style="color:#fff">${esc(g.mode === 'dark' ? 'negru (' + ({ hours: 'în afara orelor', empty: 'nimic programat', black: 'comandă' }[g.why] || g.why) + ')' : g.mode === 'list' || g.mode === 'live' ? 'redă' : (g.mode || '?'))}</b><br>Fișiere: <span class="small">${esc(g.files || '?')}</span><br>Verificarea panoului: <span class="small">${esc(g.panel || '?')}</span><br>Fereastra panoului: <span class="small">${esc(g.win || '?')}</span>
+          <div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><div class="small mut">Ce se vede pe ecranul de afară:</div><img id="lgShotS" alt="" style="width:100%;border-radius:8px;border:1px solid #fff3;background:#000;min-height:40px"></div><div style="flex:1"><div class="small mut">Ce desenează aplicația:</div><img id="lgShot" alt="" style="width:100%;border-radius:8px;border:1px solid #fff3;background:#000;min-height:40px"></div></div>`;
+        for (const [w, id] of [['page', '#lgShot'], ['screen', '#lgShotS']]) fetch('/api/shot?what=' + w + '&t=' + Date.now(), { headers: { 'X-Token': TOKEN } }).then(r => r.ok ? r.blob() : null).then(b => { if (b && $(id)) $(id).src = URL.createObjectURL(b); }).catch(() => {});
         $('#lgTxt').textContent = txt; $('#lgTxt').scrollTop = 1e9;
         $('#lgCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Copiat'); } catch { const r = document.createRange(); r.selectNodeContents($('#lgTxt')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); toast('Copiat'); } };
       } catch (e) { toast(e.message || 'Nu am putut citi jurnalul'); }
@@ -1131,7 +1162,7 @@ function powerHtml() {
 let rcCache = { key: '', at: 0, qr: '' };
 function bindPower() { const b = $('#sRivals'); if (b) b.onclick = () => settings({ closeOthers: !(S.settings.closeOthers !== false) }); }
 // ---------- Banda „Versiune nouă” (sus pe ecranul principal) ----------
-let updAsked = false;
+let updAsked = false, LOCAL = false;
 function renderUpdBanner() {
   const el = $('#updBanner'); if (!el) return;
   const u = S.update;
@@ -1143,7 +1174,10 @@ function renderUpdBanner() {
     return;
   }
   el.innerHTML = `<b style="font-size:18px">Versiune nouă ${esc(u.version)} — gata de instalat</b>`
-    + (isAdmin()
+    + (u.needsAdmin ? (isAdmin() && LOCAL
+        ? `<div style="margin-top:4px;opacity:.9">Panoul merge normal până apeși. Apasă „Instalează acum”, apoi <b>„Da”</b> când întreabă Windows. Durează cam un minut.</div><button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>`
+        : `<div style="margin-top:4px;opacity:.9">Se instalează de la PC-ul panoului (Windows cere o confirmare acolo). Până atunci panoul merge normal.</div>`)
+      : isAdmin()
       ? `<div style="margin-top:4px;opacity:.9">Durează cam 30 de secunde. Panoul se stinge scurt și pornește singur. Nu se pierde nimic.</div><button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>`
       : `<div style="margin-top:4px;opacity:.9">Se instalează singură în cel mult un minut. Panoul se stinge scurt și revine.</div>`);
   if (u.failed) el.innerHTML = `<b style="font-size:18px">Versiunea ${esc(u.version)} nu s-a putut instala singură</b><div style="margin-top:4px;opacity:.9">Panoul merge mai departe pe versiunea veche. La PC-ul panoului: apasă „Instalează acum”, iar dacă Windows întreabă ceva, apasă „Da”.</div>` + (isAdmin() ? `<button class="btn press" id="updGo" style="width:100%;margin-top:10px;background:#fff;color:#0a3d91;font-weight:800;min-height:48px">Instalează acum</button>` : '');

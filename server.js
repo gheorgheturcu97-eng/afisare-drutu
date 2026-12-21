@@ -146,6 +146,10 @@ function cleanSettings(b) {
 
 // ---------- stare publică + evenimente ----------
 let plogAt = 0, plogN = 0;
+// jurnalul aplicației, scris și de aici: schimbări de setări (cine, ce), probleme de fișiere
+function slog(m) { try { fs.appendFileSync(path.join(DATA_DIR, 'app.log'), new Date().toISOString() + ' ' + String(m).replace(/\s+/g, ' ').slice(0, 400) + '\n'); } catch {} }
+const who = (req, sess) => `${sess && sess.role === 'admin' ? 'administrator' : 'operator'}, ${isLocal(req) ? 'de la PC-ul panoului' : 'de la distanță'}`;
+const short = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t === undefined ? '—' : t.length > 60 ? t.slice(0, 57) + '…' : t; };
 // regulile de program (ore de funcționare) sunt aceleași ca pe ecran: le citim din codul comun
 const P = (() => { try { const w = {}; new Function('window', fs.readFileSync(path.join(__dirname, 'public', 'common.js'), 'utf8'))(w); return w.Panou; } catch { return { panelOpen: () => true }; } })();
 const status = { now: '', nowId: '', players: 0, lastBeat: 0, startedAt: Date.now() };
@@ -188,7 +192,7 @@ function publicState(_sess) {
     },
     desktop: !!global.panouDesktop, version: VERSION,
     power: { awake: global.panouAwake ? { blockers: global.panouAwake.blockers, windows: global.panouAwake.windows, task: global.panouAwake.task, panel: global.panouAwake.panel } : null, outages: db.outages.slice(-6).reverse(), events: db.events.slice(-8).reverse() },
-    update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto, failed }) => ({ state, version, percent, auto, failed: !!failed }))(global.panouDesktop.update()) : null,
+    update: global.panouDesktop && global.panouDesktop.update ? (({ state, version, percent, auto, failed, needsAdmin }) => ({ state, version, percent, auto, failed: !!failed, needsAdmin: !!needsAdmin }))(global.panouDesktop.update()) : null,
     resume: { id: status.nowId || resumeId, started: status.nowStarted || resumeStarted },   // după o repornire: reia exact de unde trebuia
     simpleUrl: remoteHealth.simpleUrl || '',
     remote: { mode: db.remote.mode || null, ok: remoteHealth.ok, issue: remoteHealth.issue, url: remoteHealth.url || db.remote.url || '', at: remoteHealth.at },
@@ -550,13 +554,57 @@ function serveFile(req, res, file, cache) {
       const start = s === '' ? Math.max(0, st.size - Number(e)) : Number(s);
       const end = s === '' || e === '' ? st.size - 1 : Math.min(Number(e), st.size - 1);
       if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
-      res.writeHead(206, { ...head, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${st.size}` });
-      return fs.createReadStream(file, { start, end }).pipe(res);
+      return sendStream(res, file, { start, end }, 206, { ...head, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${st.size}` });
     }
-    res.writeHead(200, { ...head, 'Content-Length': st.size });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).pipe(res);
+    if (req.method === 'HEAD') { res.writeHead(200, { ...head, 'Content-Length': st.size }); return res.end(); }
+    sendStream(res, file, {}, 200, { ...head, 'Content-Length': st.size });
   });
+}
+// Paginile aplicației (control, ecranul panoului, scripturi) se țin în memorie de la pornire: se încarcă mereu,
+// chiar dacă discul sau Windows refuză pe moment deschiderea de fișiere. (Clipurile și pozele rămân pe disc.)
+const pubCache = new Map();
+function warmPublic(dir = PUB, depth = 0) {
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 3 && e.name !== 'uploads') warmPublic(f, depth + 1); continue; }
+      try { const b = fs.readFileSync(f); if (b.length <= 4e6) pubCache.set(f, b); } catch {}
+    }
+  } catch {}
+}
+function servePublic(req, res, file, cache) {
+  const out = (buf) => {
+    const head = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': cache, 'Content-Length': buf.length, ...SEC_HEADERS };
+    if (head['Content-Type'] === 'image/svg+xml') head['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+    res.writeHead(200, head); res.end(req.method === 'HEAD' ? undefined : buf);
+  };
+  fs.readFile(file, (err, buf) => {
+    if (!err) { if (buf.length <= 4e6) pubCache.set(file, buf); return out(buf); }
+    const kept = pubCache.get(file);
+    if (kept) { fileStats.errors++; fileStats.lastError = new Date().toISOString() + ' ' + (err.code || err.message) + ' ' + path.basename(file) + ' (servit din memorie)'; return out(kept); }
+    if (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ENOTDIR') return reply(res, 404, 'Pagina nu există. Verifică adresa (fără punct sau spațiu la final).', 'text/plain; charset=utf-8');
+    fileStats.errors++; fileStats.lastError = new Date().toISOString() + ' ' + (err.code || err.message) + ' ' + path.basename(file);
+    reply(res, 503, 'Pagina nu poate fi citită acum.', 'text/plain; charset=utf-8');
+  });
+}
+// Trimite un fișier și ÎL ÎNCHIDE MEREU, orice s-ar întâmpla cu cel care l-a cerut.
+// Înainte: dacă un clip era întrerupt (trecere la alt element, miniatură pe telefon), fișierul rămânea deschis pentru
+// totdeauna. După câteva mii, Windows nu mai lăsa programul să deschidă NIMIC: panoul rămânea negru, paginile nu se
+// mai încărcau, iar jurnalul nu se mai putea scrie. Tot aici: o eroare de citire nu mai lasă cererea agățată.
+const shotCache = { screen: { buf: null, at: 0, busy: null }, page: { buf: null, at: 0, busy: null } };
+const fileStats = { open: 0, served: 0, aborted: 0, errors: 0, lastError: '', failStreak: 0 };
+function sendStream(res, file, opts, code, head) {
+  const rs = fs.createReadStream(file, opts);
+  let closed = false; fileStats.open++;
+  const done = () => { if (closed) return; closed = true; fileStats.open--; rs.destroy(); };
+  rs.once('open', () => { fileStats.failStreak = 0; fileStats.served++; if (!res.destroyed) { res.writeHead(code, head); rs.pipe(res); } else done(); });
+  rs.on('error', (e) => {
+    fileStats.errors++; fileStats.failStreak++; fileStats.lastError = new Date().toISOString() + ' ' + (e.code || e.message) + ' ' + path.basename(file);
+    done();
+    if (!res.headersSent) reply(res, 503, 'Fișierul nu poate fi citit acum.', 'text/plain; charset=utf-8'); else res.destroy();
+  });
+  rs.on('close', done);
+  res.on('close', () => { if (!closed && !res.writableFinished) fileStats.aborted++; done(); });
 }
 function inside(base, rel) {
   const f = path.normalize(path.join(base, rel));
@@ -779,7 +827,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/') return redirect(res, '/app.html');
 
     // ---- public minim: test de conexiune (aplicația iPhone) ----
-    if (p === '/api/ping' && req.method === 'GET') return reply(res, 200, { ok: true, app: 'Afișare Primăria Veche', version: VERSION }, undefined, { 'Access-Control-Allow-Origin': '*' });
+    if (p === '/api/ping' && req.method === 'GET') {
+      // ?deep=1 (paznicii): nu doar „răspunde”, ci chiar poate citi fișiere de pe disc
+      if (url.searchParams.get('deep') && !fsCheck()) return reply(res, 500, { ok: false, error: 'fișierele nu pot fi citite' });
+      return reply(res, 200, { ok: true, app: 'Afișare Primăria Veche', version: VERSION }, undefined, { 'Access-Control-Allow-Origin': '*' });
+    }
 
     // ---- ecranul panoului: doar de pe PC-ul panoului (sau cu sesiune) ----
     const sess = sessionOf(req, url);
@@ -811,8 +863,11 @@ const server = http.createServer(async (req, res) => {
       status.lastBeat = Date.now();
       if (b.mem) status.playerMem = num(b.mem, 0, 1e12, 0);
       if (b.frames !== undefined) { const f = num(b.frames, 0, 1e15, 0); if (f !== status.frames) { status.frames = f; status.framesAt = Date.now(); } }
-      if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); status.nowStarted = num(b.started, 0, 9e15, Date.now()); broadcast(); }
-      else if (b.id !== undefined && b.id !== status.nowId) { status.nowId = str(b.id, 40); status.now = str(b.text, 200); broadcast(); }
+      let changed = false;
+      if (b.mode !== undefined) { const m = str(b.mode, 12), w = str(b.why, 24); if (m !== status.mode || w !== status.why) { status.mode = m; status.why = w; changed = true; } }
+      if (p === '/api/now') { status.now = str(b.text, 200); status.nowId = str(b.id, 40); status.nowStarted = num(b.started, 0, 9e15, Date.now()); changed = true; }
+      else if (b.id !== undefined && b.id !== status.nowId) { status.nowId = str(b.id, 40); status.now = str(b.text, 200); changed = true; }
+      if (changed) broadcast();
       // live: ecranul panoului are legătura în timp real înregistrată? dacă nu, se reconectează singur
       return reply(res, 200, { ok: true, live: status.players > 0 });
     }
@@ -897,7 +952,10 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/settings' && req.method === 'PUT') {
         if (!admin) { const b0 = await readJson(req, 65536); for (const k of Object.keys(b0)) if (!OPERATOR_SETTINGS.has(k)) return needAdmin(); req._body = b0; }
         const b = req._body || await readJson(req);
+        const before = db.settings;
         db.settings = cleanSettings({ ...db.settings, ...b });
+        { const ch = Object.keys(b).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(db.settings[k])).map((k) => `${k}: ${short(before[k])} → ${short(db.settings[k])}`);
+          if (ch.length) slog(`setări schimbate (${who(req, sess)}): ${ch.join('; ')}`); }
         save(); broadcast();
         if (global.panouDesktop && b.display !== undefined) global.panouDesktop.moveTo(db.settings.display);
         return reply(res, 200, { ok: true });
@@ -914,7 +972,7 @@ const server = http.createServer(async (req, res) => {
         if (['next', 'prev', 'black', 'show'].includes(b.cmd)) send('control', { cmd: b.cmd }, true);
         // Înainte/Înapoi trec și prin stare (numerotate): dacă semnalul s-a pierdut cât panoul se reconecta, comanda ajunge totuși
         if (b.cmd === 'next' || b.cmd === 'prev') { status.nav = { n: (status.nav?.n || 0) + 1, cmd: b.cmd, at: Date.now() }; broadcast(); }
-        if (b.cmd === 'black' || b.cmd === 'show') { db.black = b.cmd === 'black'; save(); broadcast(); }
+        if (b.cmd === 'black' || b.cmd === 'show') { db.black = b.cmd === 'black'; slog(`${db.black ? 'ECRAN NEGRU pornit' : 'ecran negru oprit'} (${who(req, sess)})`); save(); broadcast(); }
         return reply(res, 200, { ok: true });
       }
       if (p === '/api/upload' && req.method === 'POST') {
@@ -965,9 +1023,14 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/info' && req.method === 'GET') return reply(res, 200, { initialPin: db.auth.initial, port: PORT, addresses: addresses() });
       if (p === '/api/health' && req.method === 'GET') return reply(res, 200, health());
       if (p === '/api/shot' && req.method === 'GET') {   // ce desenează acum fereastra panoului (poză mică), pentru depanare
-        let buf = null; try { buf = await global.panouDesktop.shot(); } catch {}
-        if (!buf) return reply(res, 404, { error: 'Fără imagine' });
-        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': buf.length }); return res.end(buf);
+        const what = url.searchParams.get('what') === 'page' ? 'page' : 'screen';
+        const c = shotCache[what];
+        if (!c.buf || Date.now() - c.at > 8000) {
+          if (!c.busy) { c.busy = (async () => { try { const r = await global.panouDesktop.shot(what); if (r) { c.buf = r; c.at = Date.now(); } } catch {} c.busy = null; })(); }
+          await c.busy;
+        }
+        if (!c.buf) return reply(res, 404, { error: 'Fără imagine' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': c.buf.length, 'X-Shot-Age': String(Math.round((Date.now() - c.at) / 1000)) }); return res.end(c.buf);
       }
       if (p === '/api/log' && req.method === 'GET') {
         const lines = (() => { try { return fs.readFileSync(path.join(DATA_DIR, 'app.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } })();
@@ -981,6 +1044,9 @@ const server = http.createServer(async (req, res) => {
           appRamMB: Math.round(process.memoryUsage().rss / 1e6),
           restarts24h: recent.filter((l) => /repornesc|reîncarc|pornit \d/.test(l)).length,
           win: (() => { try { return global.panouDesktop.spot(); } catch { return ''; } })(),
+          mode: status.mode || '', why: status.why || '',
+          files: `deschise acum ${fileStats.open} · trimise ${fileStats.served} · întrerupte ${fileStats.aborted} · erori ${fileStats.errors}${fileStats.lastError ? ' · ultima: ' + fileStats.lastError : ''}`,
+          panel: (() => { try { return global.panouDesktop.panelCheck(); } catch { return ''; } })(),
           lastError: (lines.filter((l) => /eroare|căd|blocat|înghețat|nu mai|lipsea/i.test(l)).pop() || ''),
         };   // jurnalul tehnic (ultimele rânduri), ca problemele să poată fi văzute de la distanță
         const tail = (f, n) => { try { return fs.readFileSync(path.join(DATA_DIR, f), 'utf8').split('\n').filter(Boolean).slice(-n); } catch { return []; } };
@@ -1105,7 +1171,7 @@ const server = http.createServer(async (req, res) => {
         return f ? serveFile(req, res, f, 'public, max-age=86400') : reply(res, 403, 'interzis', 'text/plain');
       }
       const f = inside(PUB, decodeURIComponent(p));
-      return f ? serveFile(req, res, f, p.endsWith('.html') ? 'no-store' : 'public, max-age=300') : reply(res, 403, 'interzis', 'text/plain');
+      return f ? servePublic(req, res, f, p.endsWith('.html') ? 'no-store' : 'public, max-age=300') : reply(res, 403, 'interzis', 'text/plain');
     }
     reply(res, 405, 'metodă nepermisă', 'text/plain');
   } catch (e) {
@@ -1116,8 +1182,16 @@ const server = http.createServer(async (req, res) => {
 function addresses() {
   return Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
 }
-function start(cb) {
-  server.listen(PORT, '0.0.0.0', () => {
+function start(cb, onFail) {
+  warmPublic();
+  let tries = 0;
+  server.on('error', (e) => {
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') { slog('server: ' + (e.code || e.message)); return; }
+    if (++tries === 1) slog(`portul ${PORT} e ocupat de alt program: reîncerc la 5 secunde`);
+    if (tries > 24) { slog(`portul ${PORT} a rămas ocupat 2 minute: renunț`); return onFail && onFail(e); }
+    setTimeout(() => { try { server.listen(PORT, '0.0.0.0'); } catch {} }, 5000);
+  });
+  server.once('listening', () => {
     console.log('\n  AFIȘARE PRIMĂRIA VECHE pornit');
     console.log(`  Ecran panou:  http://localhost:${PORT}/player.html`);
     console.log(`  Control:      http://localhost:${PORT}/`);
@@ -1129,6 +1203,9 @@ function start(cb) {
     setTimeout(remoteGuard, 20000);                 // după pornire: Tailscale are nevoie de câteva secunde
     setInterval(remoteGuard, 2 * 60000);             // apoi la fiecare 2 minute
   });
+  server.listen(PORT, '0.0.0.0');
 }
-module.exports = { notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), frameAge: () => (status.framesAt ? Date.now() - status.framesAt : null), livePlayers: () => status.players, setDisplay: (id) => { db.settings = cleanSettings({ ...db.settings, display: id }); save(); broadcast(); }, VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
+// Verificare reală că programul mai poate deschide fișiere (nu doar că „răspunde”).
+function fsCheck() { try { const fd = fs.openSync(DATA, 'r'); fs.closeSync(fd); return true; } catch (e) { fileStats.lastError = new Date().toISOString() + ' ' + (e.code || e.message) + ' (verificare)'; return false; } }
+module.exports = { fsCheck, fileStats: () => ({ ...fileStats }), notify: () => broadcast(), state: () => ({ live: !!db.live, black: !!db.black }), start, PORT, initialPin: () => db.auth.initial, localAdminToken, addresses, settings: () => db.settings, health, beatAge: () => (status.lastBeat ? Date.now() - status.lastBeat : null), frameAge: () => (status.framesAt ? Date.now() - status.framesAt : null), livePlayers: () => status.players, setDisplay: (id) => { db.settings = cleanSettings({ ...db.settings, display: id }); save(); broadcast(); }, VERSION, remoteGuard, addEvent, remoteHealth: () => ({ ...remoteHealth }) };
 if (require.main === module) start();

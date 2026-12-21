@@ -14,7 +14,7 @@ function alive() { try { process.kill(Number(pid), 0); return true; } catch (e) 
 function stopped() { return fs.existsSync(stopFile); }
 function ping() {
   return new Promise((res) => {
-    const r = http.get({ host: '127.0.0.1', port: Number(port), path: '/api/ping', timeout: 8000 }, (x) => { x.resume(); res(x.statusCode === 200); });
+    const r = http.get({ host: '127.0.0.1', port: Number(port), path: '/api/ping?deep=1', timeout: 8000 }, (x) => { x.resume(); res(x.statusCode === 200); });
     r.on('timeout', () => { r.destroy(); res(false); });
     r.on('error', () => res(false));
   });
@@ -34,7 +34,7 @@ setTimeout(function loop() {
     if (await ping()) bad = 0;
     else if (++bad >= 4) {          // ~2 minute fără răspuns: aplicația e blocată
       try { process.kill(Number(pid)); } catch {}
-      setTimeout(() => relaunch('serverul nu mai răspunde'), 5000);
+      setTimeout(() => relaunch('aplicația nu mai răspunde sau nu mai poate citi fișiere'), 5000);
       return;
     }
     setTimeout(loop, 30000);
